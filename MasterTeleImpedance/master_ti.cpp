@@ -287,6 +287,8 @@ int main() {
   Eigen::Quaterniond tank_previous_orientation = Eigen::Quaterniond::Identity();
   bool tank_previous_pose_valid = false;
   int tank_limited_cycles = 0;
+  int overheat_cycles = 0;   // VIRTUOSE alarm bits (diagnostic only): the device reduces the force itself
+  int saturate_cycles = 0;   // when it overheats, and reports when a command exceeds its limits
 
   while (!g_stop_requested) {
     next_tick += loop_period;
@@ -340,6 +342,12 @@ int main() {
     const int rc_power = virtGetPowerOn(context, &power);
     const int rc_index = virtIsInShiftPosition(context, &indexing);
     const int rc_alarm = virtGetAlarm(context, &alarm);
+    if (rc_alarm == 0 && (alarm & VIRT_ALARM_OVERHEAT) != 0U) {
+      ++overheat_cycles;
+    }
+    if (rc_alarm == 0 && (alarm & VIRT_ALARM_SATURATE) != 0U) {
+      ++saturate_cycles;
+    }
 
     Eigen::Vector3d virtuose_position(
         static_cast<double>(pose[0]),
@@ -997,7 +1005,7 @@ int main() {
         packet_id %
                 static_cast<uint64_t>(kFeedbackTankDiagnosticEveryCycles) ==
             0U) {
-      const double tank_diagnostic[17] = {
+      const double tank_diagnostic[18] = {
           elapsed_us(start_time) * 1e-6,
           backward_active && backward_reference_ready ? 1.0 : 0.0,
           feedback_tank.energy,
@@ -1014,7 +1022,8 @@ int main() {
           buzz_damper.force_band_power(),
           buzz_damper.torque_band_power(),
           buzz_damper.linear_damping(),
-          buzz_damper.angular_damping()};
+          buzz_damper.angular_damping(),
+          static_cast<double>(alarm)};
       (void)sendto(
           diagnostic_socket,
           tank_diagnostic,
@@ -1057,7 +1066,7 @@ int main() {
           "Slave Kt=%.1f Kr=%.1f | Master Kt=%.2f Kr=%.2f | "
           "F=%.2f N M=%.2f Nm | contact=%.2f gM=%.3f "
           "holdF=%d holdM=%d cmdF=%.2f N cmdM=%.2f Nm | age=%.2f ms | "
-          "tank=%.3f J limited %d ms buzz=%.1f Ns/m\n",
+          "tank=%.3f J limited %d ms buzz=%.1f Ns/m | overheat %d ms saturated %d ms\n",
           backward_active ? 1 : 0,
           slave_stiffness_level,
           franka_translational_stiffness_applied,
@@ -1075,8 +1084,12 @@ int main() {
           feedback_age_ms,
           feedback_tank.energy,
           tank_limited_cycles,
-          buzz_damper.linear_damping());
+          buzz_damper.linear_damping(),
+          overheat_cycles,
+          saturate_cycles);
       tank_limited_cycles = 0;
+      overheat_cycles = 0;
+      saturate_cycles = 0;
     }
 
     const auto after_work = std::chrono::steady_clock::now();

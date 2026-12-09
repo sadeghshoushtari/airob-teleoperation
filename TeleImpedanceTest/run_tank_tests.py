@@ -57,7 +57,7 @@ WORK = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/ti_test")
 FIELDS = ("t_s", "live", "cmd_kt", "cmd_kr", "target_kt", "applied_kt", "target_kg", "applied_kg", "tank",
           "injected", "harvested", "spring", "limited", "active", "port")
 MASTER_FIELDS = ("t_s", "active", "tank", "delivered", "received", "dissipated", "removed", "limited", "power",
-                 "force_cut", "torque_cut", "damping_t", "damping_r", "buzz_pf", "buzz_pm", "buzz_dt", "buzz_dr")
+                 "force_cut", "torque_cut", "damping_t", "damping_r", "buzz_pf", "buzz_pm", "buzz_dt", "buzz_dr", "alarm")
 TANK_MIN = 0.01
 failures = []
 master_rows = {}

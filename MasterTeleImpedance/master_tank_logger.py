@@ -17,7 +17,8 @@ import struct
 
 FIELDS = ("t_s", "active", "tank_j", "delivered_j", "received_j", "dissipated_j", "removed_j", "limited",
           "feedback_power_w", "force_cut_n", "torque_cut_nm", "tank_damping_ns_per_m", "tank_damping_nms_per_rad",
-          "buzz_force_power_w", "buzz_torque_power_w", "buzz_damping_ns_per_m", "buzz_damping_nms_per_rad")
+          "buzz_force_power_w", "buzz_torque_power_w", "buzz_damping_ns_per_m", "buzz_damping_nms_per_rad",
+          "virtuose_alarm")  # VIRTUOSE alarm bits: 0x4000 overheat (the device reduces the force), 0x8000 saturate
 
 parser = argparse.ArgumentParser()
 parser.add_argument("out", nargs="?", default="master_tank_log.csv")
