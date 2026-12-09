@@ -131,6 +131,7 @@ airob-teleoperation/
 │   ├── slave_config.hpp        # slave gains, limits and startup pose
 │   ├── energy_tank.hpp         # energy tank of the variable stiffness
 │   ├── tank_logger.py          # logger of the slave tank
+│   ├── tool_check.cpp          # reads the robot's configured load and its still-standing external wrench (no motion)
 │   ├── examples_common.cpp
 │   └── examples_common.h
 │
