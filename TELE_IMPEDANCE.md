@@ -73,7 +73,10 @@ delay. A passivity layer on both sides (the two-layer tanks of Franken et al., I
 domain passivity, used by Laghi et al., IROS 2017 and IJRR 2019, for tele-impedance with force feedback) is there for
 that delay. What can create energy here is the slave's changing stiffness, and the slave's energy tank pays for it
 (Ferraguti et al., ICRA 2013). The master is the baseline wrench (reflection gain 0.6, backward coupling, directional
-damping, filter, slew limit, saturation hold) plus the spring beyond the slave's force limit.
+damping, filter, slew limit, saturation hold) plus the spring beyond the slave's force limit and, since step 7, a
+contact damping along the contact force that grows with the felt wall (0.05 s x 0.6 x Kt: 15 Ns/m at 500 N/m, 30 Ns/m
+at 1000 N/m, faded in at 3.5-6 N). The feedback lags the hand by some tens of ms, and without it a relaxed arm
+bounced on the wall at about 2.3 Hz at 750-1000 N/m (step 6).
 
 A master feedback tank and a buzz-band damper (commit 277786d) were removed on 2026-12-09. On the robot the tank's cut
 switched on and off on an empty tank and shook the VIRTUOSE at 25-40 Hz (step 3), and without both the contacts at

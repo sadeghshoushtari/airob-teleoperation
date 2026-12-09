@@ -42,6 +42,12 @@ constexpr double kDirectionalLinearDamping = 1.0;       // Ns/m
 constexpr double kDirectionalAngularDamping = 0.25;      // Nms/rad
 constexpr double kDirectionalForceThresholdN = 0.5;     // N
 constexpr double kDirectionalTorqueThresholdNm = 1.5;   // Nm
+// Contact damping along the contact force, added to kDirectionalLinearDamping (since 2026-12-09, step 7): the felt
+// wall (gain x Kt) times this time, faded in with the contact detector (3.5-6 N): 15 Ns/m at 500 N/m, 30 Ns/m at
+// 1000 N/m. The force feedback lags the hand by some tens of ms, so a relaxed arm bounced on the wall at about 2.3 Hz
+// at 750-1000 N/m (step 6 logs); the damping must exceed wall stiffness x lag. On the worst bounce of step 6, 0.05 s
+// takes out the energy the feedback gave (1.33 vs 1.35 J); the arm's own damping is the margin.
+constexpr double kContactDampingTimeS = 0.05;           // s
 
 // Wrench reflection (-DTI_FORCE_REFLECTION_GAIN overrides for tests)
 #ifndef TI_FORCE_REFLECTION_GAIN

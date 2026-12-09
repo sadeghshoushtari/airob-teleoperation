@@ -664,8 +664,16 @@ int main() {
       const double force_norm = force_mapped.norm();
       if (force_norm > kDirectionalForceThresholdN) {
         const Eigen::Vector3d direction = force_mapped / force_norm;
+        const double contact_damping =
+            std::isfinite(franka_translational_stiffness_applied)
+                ? smoothstep_between(force_norm,
+                                     kTorqueReflectionForceRampStartN,
+                                     kTorqueReflectionForceRampEndN) *
+                      kContactDampingTimeS * kForceReflectionGain *
+                      std::max(franka_translational_stiffness_applied, 0.0)
+                : 0.0;
         directional_wrench.head<3>() =
-            -kDirectionalLinearDamping *
+            -(kDirectionalLinearDamping + contact_damping) *
             direction * virtuose_linear_velocity.dot(direction);
       }
     }
