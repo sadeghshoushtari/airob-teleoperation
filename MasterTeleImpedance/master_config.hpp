@@ -55,8 +55,11 @@ constexpr double kForceReflectionGain = TI_FORCE_REFLECTION_GAIN;
 // feedback may give before the operator has put energy in. Build with -DTI_MASTER_TANK=0 to run without it (the tank
 // is still booked, so the log shows the energy the feedback gave); -DTI_MASTER_TANK_INITIAL_J /
 // -DTI_MASTER_TANK_MAXIMUM_J override for tests.
+// OFF by default since 2026-12-09 (step 4): when the tank ran empty during a release, its cut switched on and off
+// every 20-40 ms and shook the VIRTUOSE at 25-40 Hz (step 3 logs); the 2026-10-26 controller had no tank and no
+// such shaking. -DTI_MASTER_TANK=1 switches it back on.
 #ifndef TI_MASTER_TANK
-#define TI_MASTER_TANK 1
+#define TI_MASTER_TANK 0
 #endif
 #ifndef TI_MASTER_TANK_INITIAL_J
 #define TI_MASTER_TANK_INITIAL_J 0.05

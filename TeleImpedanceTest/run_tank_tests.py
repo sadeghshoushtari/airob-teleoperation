@@ -83,8 +83,10 @@ def build():
     m = ROOT / "MasterTeleImpedance"
     off = ["-DTI_MASTER_TANK=0", "-DTI_BUZZ_DAMPER=0"]
     g08 = ["-DTI_FORCE_REFLECTION_GAIN=0.8", "-DTI_TORQUE_REFLECTION_GAIN_MAX=0.75"]
-    for name, flags in (("master", []), ("master_layers_off", off), ("master_full_tank", ["-DTI_MASTER_TANK_INITIAL_J=1.0"]),
-                        ("master_g08", g08), ("master_g08_off", g08 + off)):
+    tank = ["-DTI_MASTER_TANK=1"]  # off by default on the robot since 2026-12-09; the checks still test it
+    for name, flags in (("master", tank), ("master_layers_off", off),
+                        ("master_full_tank", tank + ["-DTI_MASTER_TANK_INITIAL_J=1.0"]),
+                        ("master_g08", tank + g08), ("master_g08_off", g08 + off)):
         subprocess.run(common + flags + [str(m / "master_ti.cpp"), str(HERE / "virtuose_stub" / "virtuose_stub.cpp"),
                                          f"-I{m}", "-o", str(WORK / name)], check=True)
 

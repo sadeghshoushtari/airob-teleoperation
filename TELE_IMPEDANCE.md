@@ -71,7 +71,9 @@ packet carries the slave's stiffness for the logs; SlaveTeleImpedance does not r
 The baseline wrench (reflection, backward coupling, directional damping, filter, slew limit, saturation hold) is the
 transparency layer and is unchanged. Two blocks act on the command sent to the VIRTUOSE:
 
-1. **Feedback tank** (`feedback_tank.hpp`; the master tank of the two-layer approach, Franken, Stramigioli, Misra,
+1. **Feedback tank** (OFF by default since 2026-12-09, `TI_MASTER_TANK`: when it ran empty during a release its cut
+   switched on and off every 20-40 ms and shook the VIRTUOSE at 25-40 Hz; still booked for the log)
+   (`feedback_tank.hpp`; the master tank of the two-layer approach, Franken, Stramigioli, Misra,
    Secchi and Macchelli, IEEE T-RO 2011). Every cycle it books the energy the command exchanged with the operator's
    hand, (W - D) . dX, with the pure damping part D of the command excluded. The feedback can give the hand at most
    the energy the hand gave it plus the initial tank (0.05 J; maximum 1 J). Below 0.02 J it adds damping on the
