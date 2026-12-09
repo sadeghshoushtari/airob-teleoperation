@@ -82,8 +82,10 @@ constexpr double kFeedbackTankMotionSmoothing = 0.1;
 // 5-45 Hz (the edge contact vibration: 2.6-6.6 mW on 2026-11-23), damping on the band-passed VIRTUOSE velocity
 // dissipates twice the excess, up to 20 Ns/m and 0.3 Nms/rad. Build with -DTI_BUZZ_DAMPER=0 to run without it (the
 // band power is still logged).
+// OFF by default since 2026-12-09 (step 5): master and slave run on one PC (loopback, no channel delay), so the
+// master keeps only the 2026-10-26 damping; -DTI_BUZZ_DAMPER=1 switches it back on.
 #ifndef TI_BUZZ_DAMPER
-#define TI_BUZZ_DAMPER 1
+#define TI_BUZZ_DAMPER 0
 #endif
 constexpr bool kEnableBuzzDamper = TI_BUZZ_DAMPER != 0;
 constexpr double kBuzzBandLowHz = 5.0;

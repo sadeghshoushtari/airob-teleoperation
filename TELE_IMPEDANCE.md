@@ -80,7 +80,8 @@ transparency layer and is unchanged. Two blocks act on the command sent to the V
    VIRTUOSE's velocity (up to 30 Ns/m and 0.3 Nms/rad on an empty tank); if that is not enough, the command is
    reduced along the predicted motion so that it does no more work than the tank holds. At rest nothing is paid, so a
    steady contact force stays at its value (also when the saturation hold keeps it at the ceiling).
-2. **Buzz-band damping** (`buzz_damper.hpp`). The edge-contact vibration (6-32 Hz in light contact, hardware test
+2. **Buzz-band damping** (OFF by default since 2026-12-09, `TI_BUZZ_DAMPER`; band power still logged)
+   (`buzz_damper.hpp`). The edge-contact vibration (6-32 Hz in light contact, hardware test
    of 2026-11-23) does not empty the tank: during it the operator's push gave the feedback 26-408 mW while the
    vibration took 2.6-6.6 mW out of it (four vibration stretches of that test). The block measures the power the
    feedback gives the hand at 5-45 Hz (the same band-pass on the command and on the VIRTUOSE velocity). Above 1 mW
