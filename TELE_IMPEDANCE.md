@@ -22,7 +22,7 @@ elastography device and computed by the MOSAIC run pipeline of
    rotational stiffness (Nm/rad, effective). The rotational gain of the slave's quaternion law is twice the
    effective stiffness (for small angles the law acts with half its gain), so 20-40 Nm/rad = gain 40-80. The
    translation and the rotation are set separately (the trigger version derived the rotation from the translation).
-   Both are clamped to the slave's ranges (300-700 N/m, gain 40-80) and pass the existing rate limits
+   Both are clamped to the slave's ranges (500-1000 N/m since 2026-12-09, before 300-700; gain 40-80) and pass the existing rate limits
    (200 N/m/s, 20 gain/s).
 2. **Fallback.** Without a valid command for 0.5 s (2.5 MOSAIC periods: MOSAIC stopped, sensors off), the slave
    goes to 500 N/m and gain 60 (30 Nm/rad), through the same rate limits and the tank.
@@ -42,7 +42,7 @@ elastography device and computed by the MOSAIC run pipeline of
    force went flat and the operator's hand sank into the contact (step 0 logs); so the master adds the spring
    force the slave may not apply (`kEnableBeyondLimitSpring`, `master_config.hpp`): force gain x Kt x (offset -
    30 N / Kt) along the master-slave offset, up to the VIRTUOSE's 30 N ceiling. The felt wall keeps its
-   stiffness (0.6 x 700 = 420 N/m) beyond the limit. The rotation is not limited (contact moments of about 6 Nm
+   stiffness (0.6 x Kt, e.g. 420 N/m at 700) beyond the limit. The rotation is not limited (contact moments of about 6 Nm
    on 2026-11-23, threshold 35 Nm).
 
 Switch: `kEnableEnergyTank` (build with `-DTI_ENERGY_TANK=0` to run without it; the log still integrates the tank,
@@ -63,7 +63,7 @@ energy.
 
 `master_ti.cpp` is the baseline `Master/masterv.cpp` (branch `main`) without the trigger: the backward coupling (the spring that lets the FR3 move
 the VIRTUOSE) follows the translational stiffness the slave applies (feedback[21]) over the same ranges as the
-trigger did: 300..700 N/m -> 5..15 N/m and 0.5..1.5 Nm/rad, with the existing rate limits. Slot 11 of the command
+trigger did: 500..1000 N/m (300..700 until 2026-12-09) -> 5..15 N/m and 0.5..1.5 Nm/rad, with the existing rate limits. Slot 11 of the command
 packet carries the slave's stiffness for the logs; SlaveTeleImpedance does not read it.
 
 ### Passivity layer of the force feedback
@@ -121,7 +121,7 @@ g++ -std=c++17 -O2 -Wall -Wextra master_ti.cpp -I. -I../Common -I/usr/include/ei
 Without MOSAIC the slave runs at the fallback stiffness (500 N/m, 30 Nm/rad) and prints `input FALLBACK`.
 
 Hardware test of the stiffness input and the tank without the sensors (the trigger no longer sets the stiffness):
-`python3 TeleImpedanceTest/stiffness_sender.py` sends a level typed by hand (0 = 300 N/m, 20 Nm/rad; 1 = 700 N/m,
+`python3 TeleImpedanceTest/stiffness_sender.py` sends a level typed by hand (0 = 500 N/m, 20 Nm/rad; 1 = 1000 N/m,
 40 Nm/rad) at 5 Hz to port 4500, as MOSAIC does; `--steps 4` alternates 0 and 1 every 4 s. When it stops, the slave
 returns to the fallback 0.5 s later.
 

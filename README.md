@@ -56,9 +56,9 @@ with nullspace control and Coriolis compensation added at joint-torque level.
 
 The present translational slave stiffness range is:
 
-- minimum: **300 N/m**
+- minimum: **500 N/m** (300 until 2026-12-09)
 - baseline: **500 N/m**
-- maximum: **700 N/m**
+- maximum: **1000 N/m** (700 until 2026-12-09)
 
 The current rotational range is:
 

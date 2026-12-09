@@ -169,8 +169,8 @@ constexpr double kAnalogLowDeadzone = 0.03;
 constexpr double kAnalogFilterTimeConstantS = 0.030;
 
 // Slave translational stiffness command
-constexpr double kMinimumTranslationalStiffness = 300.0;  // N/m
-constexpr double kMaximumTranslationalStiffness = 700.0;  // N/m
+constexpr double kMinimumTranslationalStiffness = 500.0;   // N/m, the slave's range
+constexpr double kMaximumTranslationalStiffness = 1000.0;  // N/m
 
 // Diagnostic telemetry for the final validation logger.
 // Logging-only path: never used by the Slave and never read back by control.

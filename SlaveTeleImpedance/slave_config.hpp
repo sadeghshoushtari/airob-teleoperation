@@ -14,9 +14,9 @@ constexpr int kFeedbackSendPeriodUs = 1000;
 constexpr int kReceiveIdleSleepUs = 100;
 
 // Translational impedance
-constexpr double kMinimumTranslationalStiffness = 300.0;   // N/m
+constexpr double kMinimumTranslationalStiffness = 500.0;   // N/m (300 until 2026-12-09)
 constexpr double kBaselineTranslationalStiffness = 500.0;  // N/m
-constexpr double kMaximumTranslationalStiffness = 700.0;   // N/m
+constexpr double kMaximumTranslationalStiffness = 1000.0;  // N/m (700 until 2026-12-09)
 constexpr double kBaselineTranslationalDamping = 20.0;     // Ns/m
 constexpr double kMaximumStiffnessRate = 200.0;            // N/m/s
 
