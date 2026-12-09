@@ -35,11 +35,15 @@ elastography device and computed by the MOSAIC run pipeline of
    through the robot. Tank: 0.5 J at start, 0.01-1.0 J. One step 300 -> 700 N/m at the largest error the 35 N
    collision threshold allows (5 cm) needs 0.5 J.
 
-4. **No force limit** (as in the validated controller of 2026-10-26). The spring force is Kt times the offset, so
-   the wall pushes back harder the further the master goes into it. A 30 N limit on the spring force (2026-11-23,
-   50b863b) was removed on 2026-12-09: beyond 30 N / Kt the force stayed flat and the operator's hand sank into
-   the contact ("the force eases off", step 0 logs). Above the 35 N collision threshold, e.g. when the stiffness
-   rises deep in contact, the robot stops with a collision reflex, as before 2026-11-23.
+4. **Force limit, continued on the master.** The translational spring force is limited to `kMaxSpringForceN`
+   (`slave_config.hpp`, 30 N, below the 35 N collision threshold): beyond the offset 30 N / Kt the slave keeps
+   30 N, so the robot never reaches its collision reflex (without the limit it stopped repeatedly on
+   2026-12-09). The limited spring is the gradient of a potential, so it stays passive. With the limit alone the
+   force went flat and the operator's hand sank into the contact (step 0 logs); so the master adds the spring
+   force the slave may not apply (`kEnableBeyondLimitSpring`, `master_config.hpp`): force gain x Kt x (offset -
+   30 N / Kt) along the master-slave offset, up to the VIRTUOSE's 30 N ceiling. The felt wall keeps its
+   stiffness (0.6 x 700 = 420 N/m) beyond the limit. The rotation is not limited (contact moments of about 6 Nm
+   on 2026-11-23, threshold 35 Nm).
 
 Switch: `kEnableEnergyTank` (build with `-DTI_ENERGY_TANK=0` to run without it; the log still integrates the tank,
 so it shows the energy the stiffness changes inject).

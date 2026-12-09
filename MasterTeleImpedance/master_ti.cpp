@@ -644,6 +644,26 @@ int main() {
           -kForceReflectionGain * force_mapped;
     }
 
+    // Beyond the slave's spring force limit (master_config.hpp): the master continues the slave's spring, so the
+    // wall does not go flat. offset = where the slave is (mapped) - where the VIRTUOSE is, as in the coupling above.
+    if (kEnableBeyondLimitSpring && kEnableForceReflection && force_safe &&
+        backward_active && backward_reference_ready && franka_pose_valid &&
+        std::isfinite(franka_translational_stiffness_applied) &&
+        franka_translational_stiffness_applied > 1.0) {
+      const Eigen::Vector3d offset =
+          virtuose_position_reference +
+          v_to_f.transpose() * (franka_position - franka_position_reference) -
+          virtuose_position;
+      const double offset_norm = offset.norm();
+      const double offset_limit =
+          kSlaveSpringForceLimitN / franka_translational_stiffness_applied;
+      if (offset_norm > offset_limit) {
+        reflection_wrench.head<3>() +=
+            kForceReflectionGain * franka_translational_stiffness_applied *
+            (offset_norm - offset_limit) * (offset / offset_norm);
+      }
+    }
+
     if (kEnableTorqueReflection && torque_safe) {
       const double force_contact_weight =
           force_safe

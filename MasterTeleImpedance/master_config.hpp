@@ -128,6 +128,13 @@ constexpr double kTorqueReflectionMomentRampStartNm = 2.3;  // Nm
 constexpr double kTorqueReflectionMomentRampEndNm = 3.5;    // Nm
 
 // Virtuose command limits
+// Beyond the slave's spring force limit (kMaxSpringForceN in SlaveTeleImpedance/slave_config.hpp; keep the two
+// equal) the slave's force stays flat, so the hand would sink into the contact. The master adds the spring force the
+// slave may not apply: force gain x Kt x (offset - limit / Kt), along the master-slave offset. The wall keeps the
+// stiffness felt below the limit, up to the device ceiling; the robot never pushes harder than the limit.
+constexpr bool kEnableBeyondLimitSpring = true;
+constexpr double kSlaveSpringForceLimitN = 30.0;
+
 constexpr double kDeviceForceCeilingN = 30.0;
 constexpr double kDeviceTorqueCeilingNm = 1.5;
 
