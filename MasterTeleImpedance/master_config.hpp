@@ -49,60 +49,9 @@ constexpr double kDirectionalTorqueThresholdNm = 1.5;   // Nm
 #endif
 constexpr double kForceReflectionGain = TI_FORCE_REFLECTION_GAIN;
 
-// Energy tank of the force feedback (feedback_tank.hpp): the wrench sent to the VIRTUOSE gives the operator at most
-// the energy the operator gave the feedback before, plus the initial tank. A press stores its energy for the
-// release (a press of 18 N over 7 cm stores about 0.6 J), so the maximum is 1 J; the initial 0.05 J is all the
-// feedback may give before the operator has put energy in. Build with -DTI_MASTER_TANK=0 to run without it (the tank
-// is still booked, so the log shows the energy the feedback gave); -DTI_MASTER_TANK_INITIAL_J /
-// -DTI_MASTER_TANK_MAXIMUM_J override for tests.
-// OFF by default since 2026-12-09 (step 4): when the tank ran empty during a release, its cut switched on and off
-// every 20-40 ms and shook the VIRTUOSE at 25-40 Hz (step 3 logs); the 2026-10-26 controller had no tank and no
-// such shaking. -DTI_MASTER_TANK=1 switches it back on.
-#ifndef TI_MASTER_TANK
-#define TI_MASTER_TANK 0
-#endif
-#ifndef TI_MASTER_TANK_INITIAL_J
-#define TI_MASTER_TANK_INITIAL_J 0.05
-#endif
-#ifndef TI_MASTER_TANK_MAXIMUM_J
-#define TI_MASTER_TANK_MAXIMUM_J 1.0
-#endif
-constexpr bool kEnableFeedbackTank = TI_MASTER_TANK != 0;
-constexpr double kFeedbackTankInitialJ = TI_MASTER_TANK_INITIAL_J;
-constexpr double kFeedbackTankMinimumJ = 0.0;
-constexpr double kFeedbackTankMaximumJ = TI_MASTER_TANK_MAXIMUM_J;
-// Stage 1: below 0.02 J the tank adds damping on the VIRTUOSE, up to 30 Ns/m and 0.3 Nms/rad on an empty tank.
-constexpr double kFeedbackTankDampingBandJ = 0.02;
-constexpr double kFeedbackTankMaximumLinearDamping = 30.0;    // Ns/m
-constexpr double kFeedbackTankMaximumAngularDamping = 0.30;   // Nms/rad
-// Stage 2 predicts the motion from the displacement per cycle, smoothed with this factor per cycle (about 16 Hz).
-constexpr double kFeedbackTankMotionSmoothing = 0.1;
-
-// Damping in the buzz band (buzz_damper.hpp): while the feedback gives the hand more than 1 mW (torque: 0.5 mW) at
-// 5-45 Hz (the edge contact vibration: 2.6-6.6 mW on 2026-11-23), damping on the band-passed VIRTUOSE velocity
-// dissipates twice the excess, up to 20 Ns/m and 0.3 Nms/rad. Build with -DTI_BUZZ_DAMPER=0 to run without it (the
-// band power is still logged).
-// OFF by default since 2026-12-09 (step 5): master and slave run on one PC (loopback, no channel delay), so the
-// master keeps only the 2026-10-26 damping; -DTI_BUZZ_DAMPER=1 switches it back on.
-#ifndef TI_BUZZ_DAMPER
-#define TI_BUZZ_DAMPER 0
-#endif
-constexpr bool kEnableBuzzDamper = TI_BUZZ_DAMPER != 0;
-constexpr double kBuzzBandLowHz = 5.0;
-constexpr double kBuzzBandHighHz = 45.0;
-constexpr double kBuzzPowerTimeConstantS = 0.2;   // averaging of the band power
-constexpr double kBuzzReleaseTimeS = 1.0;         // damping falls back with this time constant
-constexpr double kBuzzMargin = 2.0;               // dissipates this multiple of the band power
-constexpr double kBuzzForcePowerThresholdW = 0.001;
-constexpr double kBuzzTorquePowerThresholdW = 0.0005;
-constexpr double kBuzzMaximumLinearDamping = 20.0;   // Ns/m
-constexpr double kBuzzMaximumAngularDamping = 0.30;  // Nms/rad
-constexpr double kBuzzLinearVelocityFloor = 0.005;   // m/s, below this the band velocity counts as noise
-constexpr double kBuzzAngularVelocityFloor = 0.05;   // rad/s
-
-// 100 Hz UDP packet of the tank and the buzz damping (logging only), recorded by master_tank_logger.py.
-constexpr int kFeedbackTankDiagnosticPort = 11062;
-constexpr int kFeedbackTankDiagnosticEveryCycles = 10;
+// 100 Hz UDP packet of the VIRTUOSE alarm bits (logging only), recorded by master_alarm_logger.py.
+constexpr int kAlarmDiagnosticPort = 11062;
+constexpr int kAlarmDiagnosticEveryCycles = 10;
 
 // Empirical force-to-moment cross-coupling compensation.
 // Identified from the locked-orientation translation test.

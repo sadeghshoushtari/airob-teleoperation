@@ -123,9 +123,7 @@ airob-teleoperation/
 ├── MasterTeleImpedance/
 │   ├── master_ti.cpp           # VIRTUOSE master controller
 │   ├── master_config.hpp       # master gains, thresholds and limits
-│   ├── feedback_tank.hpp       # energy tank of the force feedback
-│   ├── buzz_damper.hpp         # damping in the 5-45 Hz band
-│   ├── master_tank_logger.py   # logger of the master tank
+│   ├── master_alarm_logger.py  # logger of the VIRTUOSE alarm bits
 │   └── virtuoseAPI.h           # Haption API header
 │
 ├── SlaveTeleImpedance/

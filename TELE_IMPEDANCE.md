@@ -11,7 +11,7 @@ elastography device and computed by the MOSAIC run pipeline of
                                                                      feedback[21] = applied Kt
                                                                                          v
                                                        MasterTeleImpedance: backward coupling follows Kt,
-                                                       feedback tank + buzz-band damping on the VIRTUOSE command
+                                                       spring continued beyond the slave's 30 N force limit
 ```
 
 ## SlaveTeleImpedance
@@ -66,37 +66,23 @@ the VIRTUOSE) follows the translational stiffness the slave applies (feedback[21
 trigger did: 500..1000 N/m (300..700 until 2026-12-09) -> 5..15 N/m and 0.5..1.5 Nm/rad, with the existing rate limits. Slot 11 of the command
 packet carries the slave's stiffness for the logs; SlaveTeleImpedance does not read it.
 
-### Passivity layer of the force feedback
+### Passivity
 
-The baseline wrench (reflection, backward coupling, directional damping, filter, slew limit, saturation hold) is the
-transparency layer and is unchanged. Two blocks act on the command sent to the VIRTUOSE:
+Master and slave run on one PC and exchange their packets over loopback (127.0.0.1), so there is no communication
+delay. A passivity layer on both sides (the two-layer tanks of Franken et al., IEEE T-RO 2011) or on both ports (time
+domain passivity, used by Laghi et al., IROS 2017 and IJRR 2019, for tele-impedance with force feedback) is there for
+that delay. What can create energy here is the slave's changing stiffness, and the slave's energy tank pays for it
+(Ferraguti et al., ICRA 2013). The master is the baseline wrench (reflection gain 0.6, backward coupling, directional
+damping, filter, slew limit, saturation hold) plus the spring beyond the slave's force limit.
 
-1. **Feedback tank** (OFF by default since 2026-12-09, `TI_MASTER_TANK`: when it ran empty during a release its cut
-   switched on and off every 20-40 ms and shook the VIRTUOSE at 25-40 Hz; still booked for the log)
-   (`feedback_tank.hpp`; the master tank of the two-layer approach, Franken, Stramigioli, Misra,
-   Secchi and Macchelli, IEEE T-RO 2011). Every cycle it books the energy the command exchanged with the operator's
-   hand, (W - D) . dX, with the pure damping part D of the command excluded. The feedback can give the hand at most
-   the energy the hand gave it plus the initial tank (0.05 J; maximum 1 J). Below 0.02 J it adds damping on the
-   VIRTUOSE's velocity (up to 30 Ns/m and 0.3 Nms/rad on an empty tank); if that is not enough, the command is
-   reduced along the predicted motion so that it does no more work than the tank holds. At rest nothing is paid, so a
-   steady contact force stays at its value (also when the saturation hold keeps it at the ceiling).
-2. **Buzz-band damping** (OFF by default since 2026-12-09, `TI_BUZZ_DAMPER`; band power still logged)
-   (`buzz_damper.hpp`). The edge-contact vibration (6-32 Hz in light contact, hardware test
-   of 2026-11-23) does not empty the tank: during it the operator's push gave the feedback 26-408 mW while the
-   vibration took 2.6-6.6 mW out of it (four vibration stretches of that test). The block measures the power the
-   feedback gives the hand at 5-45 Hz (the same band-pass on the command and on the VIRTUOSE velocity). Above 1 mW
-   (torque: 0.5 mW) it adds damping on the band-passed velocity that dissipates twice the excess (up to 20 Ns/m and
-   0.3 Nms/rad), released with a time constant of 1 s. Slow pressing and releasing are below the band and feel almost
-   no drag. The band-pass is positive real, so the damping is passive. In the log of that test the band power stayed
-   below 1 mW whenever the band force was quiet (rms below 0.1 N: always; 0.1-0.2 N: 99 % of the time) and exceeded
-   it in 55-88 % of the time during vibration with a band force rms above 0.3 N.
+A master feedback tank and a buzz-band damper (commit 277786d) were removed on 2026-12-09. On the robot the tank's cut
+switched on and off on an empty tank and shook the VIRTUOSE at 25-40 Hz (step 3), and without both the contacts at
+500-1000 N/m were steady (steps 4 to 5b). In the simulation with a light grip, force reflection 0.8 oscillated
+without them (table below), so a higher gain needs a robot test first.
 
-Switches: `-DTI_MASTER_TANK=0`, `-DTI_BUZZ_DAMPER=0` (both are still computed and logged). Parameters in
-`master_config.hpp`. Diagnostics: 100 Hz UDP packet to port 11062 (logging only), recorded with
-`python3 MasterTeleImpedance/master_tank_logger.py master_tank.csv`: tank energy, energy given to and received from
-the hand, damping added by the tank, command reductions, buzz-band power and damping. The terminal line every 0.2 s
-ends with the tank level, the time the command was reduced and the buzz damping. The 106-double diagnostics for the
-teleop logger are unchanged.
+Diagnostics: the VIRTUOSE alarm bits (0x4000 overheat, 0x8000 saturate) at 100 Hz on UDP port 11062 (logging only),
+recorded with `python3 MasterTeleImpedance/master_alarm_logger.py master_alarm.csv`. The terminal line every 0.2 s
+ends with the overheat and saturate time. The 106-double diagnostics for the teleop logger are unchanged.
 
 ## Build (robot PC)
 
@@ -119,7 +105,7 @@ g++ -std=c++17 -O2 -Wall -Wextra master_ti.cpp -I. -I../Common -I/usr/include/ei
 1. MOSAIC with `session_run.json` (fr3-hand-stiffness-perturbation; sensors on, session reference set).
 2. `./slave_ti <franka-ip>`, then `./master_ti`, as with the baseline.
 3. Optional: `python3 SlaveTeleImpedance/tank_logger.py run.csv` and
-   `python3 MasterTeleImpedance/master_tank_logger.py master_tank.csv`.
+   `python3 MasterTeleImpedance/master_alarm_logger.py master_alarm.csv`.
 
 Without MOSAIC the slave runs at the fallback stiffness (500 N/m, 30 Nm/rad) and prints `input FALLBACK`.
 
@@ -133,9 +119,11 @@ returns to the fallback 0.5 s later.
 `python3 TeleImpedanceTest/run_tank_tests.py [work dir]` builds master_ti against a VIRTUOSE stub and slave_ti
 against a libfranka stub (end effector as a 3 kg body, identity Jacobian, environment spring from a file) and runs
 the real UDP links with the commands at 5 Hz. The stub's reported moment contains the force-to-moment coupling the
-master compensates (`FRANKA_STUB_MOMENT_COUPLING`); for the master's passivity layer the VIRTUOSE stub simulates the
+master compensates (`FRANKA_STUB_MOMENT_COUPLING`); the VIRTUOSE stub can simulate the
 operator's hand (`TI_STUB_HAND`: a light grip of 0.5 kg, 8 Ns/m, 200 N/m around the intended pose) and the robot stub
 can report its external wrench late (`FRANKA_STUB_FORCE_DELAY_MS`). It takes about 8 minutes:
+
+The scenarios still command 300-700 N/m (the slave's range until 2026-12-09).
 
 | Scenario | Result (2026-11-23) |
 |---|---|
@@ -146,13 +134,10 @@ can report its external wrench late (`FRANKA_STUB_FORCE_DELAY_MS`). It takes abo
 | master 7 cm into a 10000 N/m wall, step 300 -> 700 N/m | slave force rises to 30.0 N and stays there for the whole contact (without the limit: 34.4 N, the tank holding the stiffness at 517 N/m) |
 | master moving 4 cm / 15 deg at 0.5 Hz, commands jumping | stable, tank 0.5-1.0 J, master force below 0.1 N |
 | every scenario | storage (spring + tank) grew at most by the energy entering through the robot (largest excess 0.02 mJ) |
-| hand presses 3 cm (light grip), no delay, master with / without its passivity layer | the same steady hold force, 4.02 N, not dropped; the layer stays idle |
-| slave's wrench estimate 12 ms late | without the layer the loop oscillates (slave force swing 24.7 N; the feedback gives the hand 11.4 J and receives 0.65 J); with it the swing stays at 1.3 N |
-| the same with the feedback tank full (1 J) | the tank does not act (lowest 0.968 J); the buzz-band damping (up to 8.3 Ns/m) holds the swing at 1.3 N |
-| force reflection 0.8, torque reflection up to 0.75, no delay | without the layer: swing 22.3 N (22.4 J given, 0.8 J received); with it: no growth, a residual swing of 0.94 N on the VIRTUOSE |
-| every scenario with the master's passivity layer | the feedback gave the hand at most the energy it received plus the initial tank |
+| hand presses 3 cm (light grip), no delay | steady hold force, 4.02 N, not dropped |
 
-Higher reflection gains (simulation, the same press with a light grip; force / torque gain):
+Higher reflection gains (simulation of 2026-11-23, the same press with a light grip; force / torque gain; "with it" =
+the master tank and buzz-band damper removed on 2026-12-09):
 
 | Gains | Without the passivity layer | With it |
 |---|---|---|
@@ -162,7 +147,7 @@ Higher reflection gains (simulation, the same press with a light grip; force / t
 
 With 5 ms extra delay the result is the same. With a firm grip (1 kg, 15 Ns/m, 500 N/m) all three are steady
 without the layer, and the layer stays idle. The hand parameters are assumptions; on the robot the gains should be
-raised in steps with `master_tank_logger.py` recording.
+raised in steps on the robot, with the loggers recording.
 
 Real data through the real pipeline (2026-11-21): the board recording of the calibration run of 2026-11-19 replayed
 in real time into the MOSAIC run pipeline (with that run's model), its commands into slave_ti and master_ti in
