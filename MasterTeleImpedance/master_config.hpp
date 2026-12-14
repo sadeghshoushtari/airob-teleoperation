@@ -94,6 +94,11 @@ constexpr double kTorqueReflectionMomentRampEndNm = 3.5;    // Nm
 // stiffness felt below the limit, up to the device ceiling; the robot never pushes harder than the limit.
 constexpr bool kEnableBeyondLimitSpring = true;
 constexpr double kSlaveSpringForceLimitN = 30.0;
+// Only while the slave really pushes at its limit: faded in by the slave's measured force (2026-12-14). In fast free
+// motion the slave lags the VIRTUOSE by more than limit / Kt (30 mm at 1000 N/m), and without this gate the term
+// pulled the hand with up to 30 N without any contact (push test at 1000 N/m, fast release from a 30 N press).
+constexpr double kBeyondLimitGateStartN = 21.0;  // N, 0.7 x the limit
+constexpr double kBeyondLimitGateEndN = 27.0;    // N, 0.9 x the limit
 
 constexpr double kDeviceForceCeilingN = 30.0;
 constexpr double kDeviceTorqueCeilingNm = 1.5;

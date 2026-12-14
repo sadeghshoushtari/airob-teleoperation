@@ -624,9 +624,11 @@ int main() {
       const double offset_norm = offset.norm();
       const double offset_limit =
           kSlaveSpringForceLimitN / franka_translational_stiffness_applied;
-      if (offset_norm > offset_limit) {
+      const double at_limit = smoothstep_between(
+          force_mapped.norm(), kBeyondLimitGateStartN, kBeyondLimitGateEndN);
+      if (offset_norm > offset_limit && at_limit > 0.0) {
         reflection_wrench.head<3>() +=
-            kForceReflectionGain * franka_translational_stiffness_applied *
+            at_limit * kForceReflectionGain * franka_translational_stiffness_applied *
             (offset_norm - offset_limit) * (offset / offset_norm);
       }
     }
