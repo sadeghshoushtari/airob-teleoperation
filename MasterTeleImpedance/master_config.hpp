@@ -47,7 +47,10 @@ constexpr double kDirectionalTorqueThresholdNm = 1.5;   // Nm
 // 1000 N/m. The force feedback lags the hand by some tens of ms, so a relaxed arm bounced on the wall at about 2.3 Hz
 // at 750-1000 N/m (step 6 logs); the damping must exceed wall stiffness x lag. On the worst bounce of step 6, 0.05 s
 // takes out the energy the feedback gave (1.33 vs 1.35 J); the arm's own damping is the margin.
-constexpr double kContactDampingTimeS = 0.05;           // s
+// 0.05 -> 0.10 s (2026-12-14, step 9): firm 5-9 s holds at 1000 N/m with the tool on the slave grew a 2 Hz swing
+// (0.5 -> 3.7 N); in those holds the felt force lagged the hand by about 70 ms and the feedback gave 1.0-1.5 J while
+// 0.05 s took out 0.17-0.32 J. Now 30 Ns/m at 500 N/m, 60 Ns/m at 1000 N/m, in contact only.
+constexpr double kContactDampingTimeS = 0.10;           // s
 
 // Wrench reflection (-DTI_FORCE_REFLECTION_GAIN overrides for tests)
 #ifndef TI_FORCE_REFLECTION_GAIN
