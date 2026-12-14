@@ -31,6 +31,7 @@ struct Robot {
   void setCollisionBehavior(const std::array<double,7>&, const std::array<double,7>&, const std::array<double,7>&, const std::array<double,7>&, const std::array<double,6>&, const std::array<double,6>&, const std::array<double,6>&, const std::array<double,6>&) {}
   void setJointImpedance(const std::array<double,7>&) {}
   void setCartesianImpedance(const std::array<double,6>&) {}
+  void setLoad(double, const std::array<double,3>&, const std::array<double,9>&) {}
   void control(std::function<Torques(const RobotState&, Duration)> cb) {
     const double home[3] = {0.3, 0.0, 0.5}, mass = 3.0, hand_damping = 20.0, dt = 0.001;
     const std::array<double, 7> q_home = {0.0, -0.785398163397448, 0.0, -2.356194490192345, 0.0, 1.570796326794897,

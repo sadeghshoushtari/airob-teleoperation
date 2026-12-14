@@ -233,6 +233,14 @@ int main(int argc, char** argv) {
     franka::Robot robot(robot_ip);
     std::cerr << "[FRANKA] Connected.\n";
     setDefaultBehavior(robot);
+    if (kToolMassKg > 0.0) {
+      const double m = kToolMassKg;
+      const double i_xy = m * (3.0 * kToolRadiusM * kToolRadiusM + kToolLengthM * kToolLengthM) / 12.0;
+      const double i_z = 0.5 * m * kToolRadiusM * kToolRadiusM;
+      robot.setLoad(m, {{0.0, 0.0, kToolCenterOfMassZM}}, {{i_xy, 0.0, 0.0, 0.0, i_xy, 0.0, 0.0, 0.0, i_z}});
+      std::cerr << "[FRANKA] Tool load set: " << m << " kg, centre of mass " << 100.0 * kToolCenterOfMassZM
+                << " cm from the flange.\n";
+    }
 
     std::cout
         << "[SLAVE] " << kControlRateHz << " Hz | "

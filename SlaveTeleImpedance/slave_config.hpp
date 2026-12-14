@@ -13,6 +13,16 @@ constexpr uint64_t kMasterStaleNs = 50ULL * 1000ULL * 1000ULL;
 constexpr int kFeedbackSendPeriodUs = 1000;
 constexpr int kReceiveIdleSleepUs = 100;
 
+// Tool on the flange (load cell + handle), given to the robot with setLoad() before the first motion, so the robot's
+// own gravity compensation and its external-force estimate include it (without it the robot sank under the tool,
+// 2026-12-09). Centre of mass on the flange axis (+z, out of the flange); inertia about the centre of mass from a
+// solid cylinder of this length and radius. kToolMassKg = 0 leaves the robot's load as it is (handle without the
+// load cell).
+constexpr double kToolMassKg = 0.62;           // kg, weighed on Max 2026-12-14: tool 6.17-6.25 N - no-tool 0.10 N (z)
+constexpr double kToolCenterOfMassZM = 0.13;   // m from the flange face, ESTIMATE (half of 26 cm), balance point
+constexpr double kToolLengthM = 0.26;          // m
+constexpr double kToolRadiusM = 0.04;          // m, ESTIMATE
+
 // Translational impedance
 constexpr double kMinimumTranslationalStiffness = 500.0;   // N/m (300 until 2026-12-09)
 constexpr double kBaselineTranslationalStiffness = 500.0;  // N/m
