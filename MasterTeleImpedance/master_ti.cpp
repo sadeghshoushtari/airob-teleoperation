@@ -238,6 +238,7 @@ int main() {
   Vector6d filtered_wrench = Vector6d::Zero();
   Vector6d rendered_wrench = Vector6d::Zero();
   Vector6d reflection_lowpass = Vector6d::Zero();  // step 13: reflected wrench, first-order low-pass
+  Eigen::Vector3d damping_force_lowpass = Eigen::Vector3d::Zero();  // step 14: force for the damping weights
 
   bool force_saturation_hold = false;
   bool torque_saturation_hold = false;
@@ -558,6 +559,7 @@ int main() {
       filtered_wrench.setZero();
       rendered_wrench.setZero();
       reflection_lowpass.setZero();
+      damping_force_lowpass.setZero();
       std::cerr << "\n[BACKWARD REFERENCE CAPTURED]\n";
     }
 
@@ -668,10 +670,17 @@ int main() {
     }
 
     Vector6d directional_wrench = Vector6d::Zero();
+    // Weights and direction of the damping from the slave force low-passed like the reflection (step 14): the raw
+    // estimate of fast free motion flickered across the 3.5-6 N ramp and switched the contact damping on and off.
+    if (force_safe) {
+      damping_force_lowpass =
+          kReflectionLowpassAlpha * force_mapped +
+          (1.0 - kReflectionLowpassAlpha) * damping_force_lowpass;
+    }
     if (kEnableDirectionalForceDamping && force_safe) {
-      const double force_norm = force_mapped.norm();
+      const double force_norm = damping_force_lowpass.norm();
       if (force_norm > kDirectionalForceThresholdN) {
-        const Eigen::Vector3d direction = force_mapped / force_norm;
+        const Eigen::Vector3d direction = damping_force_lowpass / force_norm;
         const double full_contact_damping =
             std::isfinite(franka_translational_stiffness_applied)
                 ? kContactDampingTimeS * kForceReflectionGain *
@@ -835,6 +844,7 @@ int main() {
       filtered_wrench.setZero();
       rendered_wrench.setZero();
       reflection_lowpass.setZero();
+      damping_force_lowpass.setZero();
       commanded_wrench.setZero();
       force_saturation_hold = false;
       torque_saturation_hold = false;

@@ -139,6 +139,9 @@ constexpr double kTorqueFilterAlpha = 0.5;
 // First order, 10 Hz at the 1 kHz loop: alpha = 1 - exp(-2 pi 10 Hz 1 ms); about 16 ms delay of the reflection.
 constexpr double kReflectionLowpassHz = 10.0;
 constexpr double kReflectionLowpassAlpha = 0.0609;
+// The same low-pass gives the force the damping weights and direction are taken from (2026-12-21, step 14): after
+// step 13 the damping term was the largest ripple in free strokes (2.7 N at 1000 N/m, 1.3 N at 500 N/m;
+// data/passivity_20261221i), because the raw force estimate crossed the 3.5-6 N ramp 20-27 % of the time.
 
 // Startup wrench bias: fixed after startup; no online adaptation.
 // Ignore the Slave's zero-filled startup feedback and allow the Franka
