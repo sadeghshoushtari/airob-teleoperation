@@ -55,6 +55,12 @@ constexpr double kDirectionalTorqueThresholdNm = 1.5;   // Nm
 // along the force, and both runs ended in a Franka joint-velocity stop while sliding. Sliding in contact now feels a
 // drag of this damping x speed (about 10 N at 875 N/m and 0.2 m/s).
 constexpr double kContactDampingTimeS = 0.10;           // s
+// Sideways part only in clear contact (2026-12-21, step 11): with step 10 the 3.5-6 N weight let the force estimate of
+// fast free motion (0.3-0.4 m/s strokes: above 3.5 N in 21 % of the samples, up to 9.8 N) switch the damping on, in
+// bursts of about 6.5 N that the force step limit turned into steps (data/passivity_20261221e). In contact the slave
+// force was 13.6 N median; below 8 N sliding keeps only the damping along the force.
+constexpr double kSidewaysContactDampingStartN = 8.0;   // N
+constexpr double kSidewaysContactDampingEndN = 12.0;    // N
 
 // Wrench reflection (-DTI_FORCE_REFLECTION_GAIN overrides for tests)
 #ifndef TI_FORCE_REFLECTION_GAIN

@@ -666,20 +666,27 @@ int main() {
       const double force_norm = force_mapped.norm();
       if (force_norm > kDirectionalForceThresholdN) {
         const Eigen::Vector3d direction = force_mapped / force_norm;
-        const double contact_damping =
+        const double full_contact_damping =
             std::isfinite(franka_translational_stiffness_applied)
-                ? smoothstep_between(force_norm,
-                                     kTorqueReflectionForceRampStartN,
-                                     kTorqueReflectionForceRampEndN) *
-                      kContactDampingTimeS * kForceReflectionGain *
+                ? kContactDampingTimeS * kForceReflectionGain *
                       std::max(franka_translational_stiffness_applied, 0.0)
                 : 0.0;
-        // base damping along the force; contact damping in every direction (step 10), so the sliding direction
-        // is damped too
+        const double contact_damping =
+            smoothstep_between(force_norm, kTorqueReflectionForceRampStartN,
+                               kTorqueReflectionForceRampEndN) *
+            full_contact_damping;
+        // along the force: base + contact damping (step 9); sideways: contact damping only in clear contact
+        // (step 11), so the force estimate of fast free motion (up to about 10 N) does not switch it on
+        const double sideways_contact_damping =
+            smoothstep_between(force_norm, kSidewaysContactDampingStartN,
+                               kSidewaysContactDampingEndN) *
+            full_contact_damping;
+        const Eigen::Vector3d velocity_along =
+            direction * virtuose_linear_velocity.dot(direction);
         directional_wrench.head<3>() =
-            -kDirectionalLinearDamping * direction *
-                virtuose_linear_velocity.dot(direction) -
-            contact_damping * virtuose_linear_velocity;
+            -(kDirectionalLinearDamping + contact_damping) * velocity_along -
+            sideways_contact_damping *
+                (virtuose_linear_velocity - velocity_along);
       }
     }
 
