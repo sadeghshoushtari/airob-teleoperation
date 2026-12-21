@@ -88,6 +88,12 @@ constexpr int kJointDiagnosticPort = 11063;
 constexpr bool kEnableJointFrictionCompensation = true;
 constexpr std::array<double, 7> kJointFrictionCompensationNm = {1.00, 0.71, 0.83, 0.55, 0.42, 0.37, 0.24};
 constexpr double kJointFrictionVelocityScaleRadps = 0.03;
+// Direction from the target motion (2026-12-21, step 18): with tanh(dq) the compensation was zero while a joint was
+// stuck, so every stick still needed the full breakaway torque (no reproducible gain, data/passivity_20261221p).
+// Now tanh(dq_ref / 0.03 rad/s), dq_ref = damped pseudo-inverse of the Jacobian times the target twist low-passed at
+// 10 Hz. Power c * tanh(dq_ref) * dq stays below the friction power when the joint moves with the target, is negative
+// when it moves against it, and zero while stuck.
+constexpr double kReferenceTwistLowpassAlpha = 0.0609;  // 10 Hz at 1 kHz
 constexpr int kTeleImpedanceConsoleEveryCycles = 1000;
 
 // Forward teleoperation
