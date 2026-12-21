@@ -75,6 +75,10 @@ constexpr double kMaxSpringForceN = 30.0;
 // Diagnostics: 100 Hz UDP packet for SlaveTeleImpedance/tank_logger.py (logging only, never read by control).
 constexpr int kTeleImpedanceDiagnosticPort = 11061;
 constexpr int kTeleImpedanceDiagnosticEveryCycles = 10;
+// Joint diagnostics (2026-12-21, step 17a; logging only): 100 Hz packet of 36 doubles for
+// SlaveTeleImpedance/joint_logger.py: time, q (7), dq (7), measured torque tau_J (7), commanded torque (7),
+// external torque estimate tau_ext_hat_filtered (7). Used to size the joint friction compensation.
+constexpr int kJointDiagnosticPort = 11063;
 constexpr int kTeleImpedanceConsoleEveryCycles = 1000;
 
 // Forward teleoperation

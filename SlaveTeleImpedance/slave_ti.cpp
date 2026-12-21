@@ -227,6 +227,11 @@ int main(int argc, char** argv) {
 
   EnergyTank tank(kTankInitialEnergyJ, kTankMinimumEnergyJ, kTankMaximumEnergyJ, kEnableEnergyTank);
 
+  // Joint state of the last control cycle (step 17a): logged at 100 Hz and printed after a Franka stop.
+  sockaddr_in joint_diagnostic_address = diagnostic_address;
+  joint_diagnostic_address.sin_port = htons(kJointDiagnosticPort);
+  std::array<double, 7> last_q{}, last_dq{}, last_tau_measured{}, last_tau_commanded{};
+
   try {
     std::cerr << "[FRANKA] Connecting to " << robot_ip << "...\n";
 
@@ -756,6 +761,28 @@ int main(int argc, char** argv) {
                   desired_joint_torque,
                   state.tau_J_d);
 
+          // joint diagnostics (logging only): time, q, dq, measured torque tau_J, commanded torque, external torque
+          last_q = state.q;
+          last_dq = state.dq;
+          last_tau_measured = state.tau_J;
+          last_tau_commanded = saturated_torque;
+          static uint64_t joint_diagnostic_counter = 0;
+          if (diagnostic_socket >= 0 &&
+              ++joint_diagnostic_counter % kTeleImpedanceDiagnosticEveryCycles == 0) {
+            double joint_diagnostic[1 + 5 * 7];
+            joint_diagnostic[0] = local_time_s;
+            for (std::size_t i = 0; i < 7; ++i) {
+              joint_diagnostic[1 + i] = state.q[i];
+              joint_diagnostic[8 + i] = state.dq[i];
+              joint_diagnostic[15 + i] = state.tau_J[i];
+              joint_diagnostic[22 + i] = saturated_torque[i];
+              joint_diagnostic[29 + i] = state.tau_ext_hat_filtered[i];
+            }
+            sendto(diagnostic_socket, joint_diagnostic, sizeof(joint_diagnostic), 0,
+                   reinterpret_cast<sockaddr*>(&joint_diagnostic_address),
+                   sizeof(joint_diagnostic_address));
+          }
+
           if (g_stop_requested) {
             return franka::MotionFinished(
                 franka::Torques(saturated_torque));
@@ -768,6 +795,12 @@ int main(int argc, char** argv) {
     std::cerr << "\nFranka exception: "
               << exception.what()
               << '\n';
+    std::fprintf(stderr, "[SLAVE] last control cycle before the stop:\n");
+    for (std::size_t i = 0; i < 7; ++i) {
+      std::fprintf(stderr, "  joint %zu: q %+.3f rad, dq %+.3f rad/s (guard %.2f), tau_J %+.2f Nm, tau_cmd %+.2f Nm\n",
+                   i + 1, last_q[i], last_dq[i], kJointVelocityGuardLimitsRadps[i], last_tau_measured[i],
+                   last_tau_commanded[i]);
+    }
     g_stop_requested = 1;
 
   } catch (const std::exception& exception) {
