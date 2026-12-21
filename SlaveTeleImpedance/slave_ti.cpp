@@ -727,10 +727,31 @@ int main(int argc, char** argv) {
                          tank.energy, tank.limited ? " (holding an increase)" : "");
           }
 
+          // Free motion only (step 18b): faded out by the slave's own contact force (10 Hz low-pass), so contact
+          // behaves exactly as without compensation.
+          static double friction_contact_force_lowpass = 0.0;
+          const double external_force_norm =
+              std::sqrt(state.O_F_ext_hat_K[0] * state.O_F_ext_hat_K[0] +
+                        state.O_F_ext_hat_K[1] * state.O_F_ext_hat_K[1] +
+                        state.O_F_ext_hat_K[2] * state.O_F_ext_hat_K[2]);
+          if (std::isfinite(external_force_norm)) {
+            friction_contact_force_lowpass =
+                kReferenceTwistLowpassAlpha * external_force_norm +
+                (1.0 - kReferenceTwistLowpassAlpha) * friction_contact_force_lowpass;
+          }
+          const double friction_free_motion_weight =
+              1.0 - smoothstep_between(friction_contact_force_lowpass,
+                                       kFrictionCompensationContactStartN,
+                                       kFrictionCompensationContactEndN);
+          // Translational damping on the velocity relative to the target in free motion (step 19), on the absolute
+          // velocity in contact (weight from the slave's contact force, as the friction compensation).
+          const Eigen::Vector3d damping_reference_velocity =
+              friction_free_motion_weight * joint_velocity_motion_scale * reference_twist_lowpass.head<3>();
+
           Vector6d cartesian_wrench;
           cartesian_wrench.head<3>() =
               -k_applied * spring_error -
-              d_applied * cartesian_velocity.head<3>();
+              d_applied * (cartesian_velocity.head<3>() - damping_reference_velocity);
           cartesian_wrench.tail<3>() =
               -k_rot_applied * orientation_error -
               d_rot_applied *
@@ -766,22 +787,6 @@ int main(int argc, char** argv) {
 
           // joint friction compensation (step 17b levels, below the measured Coulomb friction); direction from the
           // target motion mapped to the joints (step 18), so it also acts while a joint is still stuck
-          // Free motion only (step 18b): faded out by the slave's own contact force (10 Hz low-pass), so contact
-          // behaves exactly as without compensation.
-          static double friction_contact_force_lowpass = 0.0;
-          const double external_force_norm =
-              std::sqrt(state.O_F_ext_hat_K[0] * state.O_F_ext_hat_K[0] +
-                        state.O_F_ext_hat_K[1] * state.O_F_ext_hat_K[1] +
-                        state.O_F_ext_hat_K[2] * state.O_F_ext_hat_K[2]);
-          if (std::isfinite(external_force_norm)) {
-            friction_contact_force_lowpass =
-                kReferenceTwistLowpassAlpha * external_force_norm +
-                (1.0 - kReferenceTwistLowpassAlpha) * friction_contact_force_lowpass;
-          }
-          const double friction_free_motion_weight =
-              1.0 - smoothstep_between(friction_contact_force_lowpass,
-                                       kFrictionCompensationContactStartN,
-                                       kFrictionCompensationContactEndN);
           Vector7d friction_torque = Vector7d::Zero();
           if (kEnableJointFrictionCompensation) {
             const Vector7d reference_joint_velocity =
