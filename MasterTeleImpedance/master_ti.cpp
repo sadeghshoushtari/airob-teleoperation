@@ -536,6 +536,12 @@ int main() {
 
     const bool force_safe = bias_ready && finite_vector3(force_mapped);
     const bool torque_safe = bias_ready && finite_vector3(torque_mapped);
+    // slave force low-passed at 10 Hz: weights of the force reflection (step 16) and of the damping (step 14)
+    if (force_safe) {
+      damping_force_lowpass =
+          kReflectionLowpassAlpha * force_mapped +
+          (1.0 - kReflectionLowpassAlpha) * damping_force_lowpass;
+    }
     const bool backward_active =
         api_ok &&
         feedback_live &&
@@ -615,8 +621,15 @@ int main() {
     double effective_torque_reflection_gain = 0.0;
 
     if (kEnableForceReflection && force_safe) {
+      // contact-weighted gain (step 16): in free motion the estimate is the slave's lag, inertia and sticking
+      const double force_reflection_gain =
+          kFreeSpaceForceReflectionGain +
+          smoothstep_between(damping_force_lowpass.norm(),
+                             kForceReflectionContactStartN,
+                             kForceReflectionContactEndN) *
+              (kForceReflectionGain - kFreeSpaceForceReflectionGain);
       reflection_wrench.head<3>() =
-          -kForceReflectionGain * force_mapped;
+          -force_reflection_gain * force_mapped;
     }
 
     // Beyond the slave's spring force limit (master_config.hpp): the master continues the slave's spring, so the
@@ -672,11 +685,7 @@ int main() {
     Vector6d directional_wrench = Vector6d::Zero();
     // Weights and direction of the damping from the slave force low-passed like the reflection (step 14): the raw
     // estimate of fast free motion flickered across the 3.5-6 N ramp and switched the contact damping on and off.
-    if (force_safe) {
-      damping_force_lowpass =
-          kReflectionLowpassAlpha * force_mapped +
-          (1.0 - kReflectionLowpassAlpha) * damping_force_lowpass;
-    }
+    // (The low-passed force is updated above, before the reflection, step 16.)
     if (kEnableDirectionalForceDamping && force_safe) {
       const double force_norm = damping_force_lowpass.norm();
       if (force_norm > kDirectionalForceThresholdN) {

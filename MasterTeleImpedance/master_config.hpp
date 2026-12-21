@@ -73,6 +73,14 @@ constexpr double kAlongContactDampingEndN = 10.0;       // N
 #define TI_FORCE_REFLECTION_GAIN 0.6
 #endif
 constexpr double kForceReflectionGain = TI_FORCE_REFLECTION_GAIN;
+// Contact-weighted force reflection (2026-12-21, step 16): after step 15 the felt ripple in free strokes was the
+// reflected slave force itself, 1.6 N mean + 0.5-0.6 N below 10 Hz (the slave's lag, inertia and joint sticking in
+// the Franka estimate; data/passivity_20261221k). Gain 0.1 in free motion, kForceReflectionGain in contact, smoothstep
+// on the 10 Hz low-passed slave force (free strokes: 99 % below 5.4 N; contact median 25 N). The beyond-limit spring
+// and the contact damping keep the full gain.
+constexpr double kFreeSpaceForceReflectionGain = 0.10;
+constexpr double kForceReflectionContactStartN = 6.0;   // N
+constexpr double kForceReflectionContactEndN = 10.0;    // N
 
 // 100 Hz UDP packet of the VIRTUOSE alarm bits (logging only), recorded by master_alarm_logger.py.
 constexpr int kAlarmDiagnosticPort = 11062;
