@@ -237,6 +237,7 @@ int main() {
 
   Vector6d filtered_wrench = Vector6d::Zero();
   Vector6d rendered_wrench = Vector6d::Zero();
+  Vector6d reflection_lowpass = Vector6d::Zero();  // step 13: reflected wrench, first-order low-pass
 
   bool force_saturation_hold = false;
   bool torque_saturation_hold = false;
@@ -556,6 +557,7 @@ int main() {
       backward_reference_ready = true;
       filtered_wrench.setZero();
       rendered_wrench.setZero();
+      reflection_lowpass.setZero();
       std::cerr << "\n[BACKWARD REFERENCE CAPTURED]\n";
     }
 
@@ -704,9 +706,14 @@ int main() {
       }
     }
 
+    // Only the reflected slave wrench is low-passed (step 13); the coupling and the damping act unfiltered.
+    reflection_lowpass =
+        kReflectionLowpassAlpha * reflection_wrench +
+        (1.0 - kReflectionLowpassAlpha) * reflection_lowpass;
+
     Vector6d desired_wrench = Vector6d::Zero();
     if (backward_active && backward_reference_ready) {
-      desired_wrench = sync_wrench + reflection_wrench + directional_wrench;
+      desired_wrench = sync_wrench + reflection_lowpass + directional_wrench;
     }
 
     filtered_wrench.head<3>() =
@@ -827,6 +834,7 @@ int main() {
       zero_wrench(context);
       filtered_wrench.setZero();
       rendered_wrench.setZero();
+      reflection_lowpass.setZero();
       commanded_wrench.setZero();
       force_saturation_hold = false;
       torque_saturation_hold = false;

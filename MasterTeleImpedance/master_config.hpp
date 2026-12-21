@@ -133,6 +133,12 @@ constexpr double kMaxForceStepN = 0.075;    // N/cycle @ 1 kHz
 constexpr double kMaxTorqueStepNm = 0.010;  // Nm/cycle @ 1 kHz
 constexpr double kForceFilterAlpha = 0.5;
 constexpr double kTorqueFilterAlpha = 0.5;
+// Low-pass on the reflected slave wrench only (2026-12-21, step 13): in free strokes the Franka force estimate carries a
+// 10-25 Hz ripple (0.53 N at 500, 1.15 N at 1000 N/m) that reached the hand at 0.34 / 0.51 N with 10-19 mm/s velocity
+// jitter (data/passivity_20261221h); the filter above (alpha 0.5 per cycle) cuts only above about 110 Hz.
+// First order, 10 Hz at the 1 kHz loop: alpha = 1 - exp(-2 pi 10 Hz 1 ms); about 16 ms delay of the reflection.
+constexpr double kReflectionLowpassHz = 10.0;
+constexpr double kReflectionLowpassAlpha = 0.0609;
 
 // Startup wrench bias: fixed after startup; no online adaptation.
 // Ignore the Slave's zero-filled startup feedback and allow the Franka
