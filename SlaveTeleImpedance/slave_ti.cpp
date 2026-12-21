@@ -787,7 +787,14 @@ int main(int argc, char** argv) {
             const Vector7d reference_joint_velocity =
                 jacobian.transpose() * jj_inverse * reference_twist_lowpass;
             for (std::size_t i = 0; i < 7; ++i) {
-              friction_torque[i] = friction_free_motion_weight * kJointFrictionCompensationNm[i] *
+              // fade out at higher joint speed (step 18c), before the joint-velocity guard region
+              const double speed_ratio =
+                  std::max(std::abs(reference_joint_velocity[i]), std::abs(dq[i])) /
+                  kJointVelocityGuardLimitsRadps[i];
+              const double speed_weight =
+                  1.0 - smoothstep_between(speed_ratio, kFrictionCompensationFadeStartRatio,
+                                           kFrictionCompensationFadeEndRatio);
+              friction_torque[i] = friction_free_motion_weight * speed_weight * kJointFrictionCompensationNm[i] *
                                    std::tanh(reference_joint_velocity[i] / kJointFrictionVelocityScaleRadps);
             }
           }

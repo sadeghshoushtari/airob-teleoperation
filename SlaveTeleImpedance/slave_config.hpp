@@ -99,6 +99,11 @@ constexpr double kReferenceTwistLowpassAlpha = 0.0609;  // 10 Hz at 1 kHz
 // of the samples (data/passivity_20261221k); contact is above 10 N.
 constexpr double kFrictionCompensationContactStartN = 6.0;   // N
 constexpr double kFrictionCompensationContactEndN = 10.0;    // N
+// Fade out with joint speed (2026-12-21, step 18c): with step 18b the joint-velocity guard cut the drive 395 times in
+// fast strokes (216 without compensation; data/passivity_20261221r): Franka stays behind, then catches up. Weight
+// 1 - smoothstep(30-60 % of the joint's guard limit) on max(|dq_ref|, |dq|); the staircase happens well below 30 %.
+constexpr double kFrictionCompensationFadeStartRatio = 0.30;
+constexpr double kFrictionCompensationFadeEndRatio = 0.60;
 constexpr int kTeleImpedanceConsoleEveryCycles = 1000;
 
 // Forward teleoperation
