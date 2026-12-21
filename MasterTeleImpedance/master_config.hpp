@@ -82,6 +82,11 @@ constexpr std::array<double, 3> kMomentCompensationVectorO = {
     0.405,
     0.071,
     0.205};
+// Lever = live flange position (2026-12-21, step 12). In contact (data/passivity_20261221f, g) the moment rms left
+// after r x F was 4.5-5.4 Nm with the fixed vector above and 1.6-1.8 Nm with r = flange + tool tip: the moment is
+// taken about the base origin. With r = flange position the fed-back moment is the moment about the flange, which
+// correlated 0.94-0.96 with the moment of a tool-tip contact. The fixed vector is used only without valid feedback.
+constexpr bool kMomentCompensationUseFlangePosition = true;
 
 // Contact-aware rotational reflection.
 // Free-space residuals receive only the minimum gain.

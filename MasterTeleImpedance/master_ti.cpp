@@ -480,10 +480,14 @@ int main() {
         Eigen::Vector3d::Zero();
 
     if (kEnableMomentCompensation) {
-      const Eigen::Vector3d compensation_vector_O(
-          kMomentCompensationVectorO[0],
-          kMomentCompensationVectorO[1],
-          kMomentCompensationVectorO[2]);
+      // lever = live flange position (step 12): the logged moment is taken about the base origin, so the fixed
+      // vector was right only near the pose it was identified at; the fixed vector stays as the fallback
+      const Eigen::Vector3d compensation_vector_O =
+          (kMomentCompensationUseFlangePosition && franka_pose_valid)
+              ? franka_position
+              : Eigen::Vector3d(kMomentCompensationVectorO[0],
+                                kMomentCompensationVectorO[1],
+                                kMomentCompensationVectorO[2]);
 
       estimated_force_induced_moment =
           compensation_vector_O.cross(force_franka);
