@@ -28,9 +28,6 @@ constexpr double kMinimumTranslationalStiffness = 500.0;   // N/m (300 until 202
 constexpr double kBaselineTranslationalStiffness = 500.0;  // N/m
 constexpr double kMaximumTranslationalStiffness = 1000.0;  // N/m (700 until 2026-12-09)
 constexpr double kBaselineTranslationalDamping = 20.0;     // Ns/m
-// Since 2026-12-21 (step 19) in free motion on the flange velocity relative to the target velocity (10 Hz low-pass,
-// as the rotational damping), on the absolute velocity in contact (fade 6-10 N slave force): on the absolute
-// velocity it was a 6 N drag at 0.3 m/s (500 N/m), 2-3x the x joint friction (data/passivity_20261221u).
 constexpr double kMaximumStiffnessRate = 200.0;            // N/m/s
 
 // Rotational impedance
