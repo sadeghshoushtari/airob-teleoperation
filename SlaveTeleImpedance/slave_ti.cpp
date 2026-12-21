@@ -575,6 +575,19 @@ int main(int argc, char** argv) {
             desired_angular_velocity.setZero();
           }
 
+          // Target twist for the friction compensation direction (step 18), before the joint-velocity guard.
+          static Eigen::Vector3d previous_desired_position = desired_position;
+          static Vector6d reference_twist_lowpass = Vector6d::Zero();
+          Vector6d reference_twist = Vector6d::Zero();
+          if (active && reference_ready) {
+            reference_twist.head<3>() = (desired_position - previous_desired_position) / dt;
+            reference_twist.tail<3>() = desired_angular_velocity;
+          }
+          previous_desired_position = desired_position;
+          reference_twist_lowpass =
+              kReferenceTwistLowpassAlpha * reference_twist +
+              (1.0 - kReferenceTwistLowpassAlpha) * reference_twist_lowpass;
+
           // Joint-velocity soft guard. In normal operation the scale is 1.
           // As any joint approaches the conservative FR3 velocity envelope,
           // smoothly pull the desired Cartesian state back toward the measured
@@ -751,10 +764,39 @@ int main(int argc, char** argv) {
                    (q_goal_eigen - q) -
                kNullspaceDamping * dq);
 
+          // joint friction compensation (step 17b levels, below the measured Coulomb friction); direction from the
+          // target motion mapped to the joints (step 18), so it also acts while a joint is still stuck
+          // Free motion only (step 18b): faded out by the slave's own contact force (10 Hz low-pass), so contact
+          // behaves exactly as without compensation.
+          static double friction_contact_force_lowpass = 0.0;
+          const double external_force_norm =
+              std::sqrt(state.O_F_ext_hat_K[0] * state.O_F_ext_hat_K[0] +
+                        state.O_F_ext_hat_K[1] * state.O_F_ext_hat_K[1] +
+                        state.O_F_ext_hat_K[2] * state.O_F_ext_hat_K[2]);
+          if (std::isfinite(external_force_norm)) {
+            friction_contact_force_lowpass =
+                kReferenceTwistLowpassAlpha * external_force_norm +
+                (1.0 - kReferenceTwistLowpassAlpha) * friction_contact_force_lowpass;
+          }
+          const double friction_free_motion_weight =
+              1.0 - smoothstep_between(friction_contact_force_lowpass,
+                                       kFrictionCompensationContactStartN,
+                                       kFrictionCompensationContactEndN);
+          Vector7d friction_torque = Vector7d::Zero();
+          if (kEnableJointFrictionCompensation) {
+            const Vector7d reference_joint_velocity =
+                jacobian.transpose() * jj_inverse * reference_twist_lowpass;
+            for (std::size_t i = 0; i < 7; ++i) {
+              friction_torque[i] = friction_free_motion_weight * kJointFrictionCompensationNm[i] *
+                                   std::tanh(reference_joint_velocity[i] / kJointFrictionVelocityScaleRadps);
+            }
+          }
+
           const Vector7d desired_joint_torque =
               task_torque +
               nullspace_torque +
-              coriolis;
+              coriolis +
+              friction_torque;
 
           const std::array<double, 7> saturated_torque =
               saturate_torque_rate(
