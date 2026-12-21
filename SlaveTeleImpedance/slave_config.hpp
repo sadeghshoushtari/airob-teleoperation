@@ -86,7 +86,10 @@ constexpr int kJointDiagnosticPort = 11063;
 // 60 % of the smaller of the two, times tanh(dq / 0.03 rad/s): always below the real friction, so friction plus
 // compensation still dissipates, and it fades to zero at standstill.
 constexpr bool kEnableJointFrictionCompensation = true;
-constexpr std::array<double, 7> kJointFrictionCompensationNm = {1.00, 0.71, 0.83, 0.55, 0.42, 0.37, 0.24};
+// j2 and j4 at 90 % of their sliding friction (2026-12-21, step 18d): the remaining staircase is along x, which j2
+// and j4 carry (50 % / 46 %); at 60 % the slave still stuck in 14-29 % of slow x strokes at 500 N/m
+// (data/passivity_20261221r-t). Was {1.00, 0.71, 0.83, 0.55, 0.42, 0.37, 0.24}.
+constexpr std::array<double, 7> kJointFrictionCompensationNm = {1.00, 1.07, 0.83, 0.83, 0.42, 0.37, 0.24};
 constexpr double kJointFrictionVelocityScaleRadps = 0.03;
 // Direction from the target motion (2026-12-21, step 18): with tanh(dq) the compensation was zero while a joint was
 // stuck, so every stick still needed the full breakaway torque (no reproducible gain, data/passivity_20261221p).
