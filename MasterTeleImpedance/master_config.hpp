@@ -50,6 +50,10 @@ constexpr double kDirectionalTorqueThresholdNm = 1.5;   // Nm
 // 0.05 -> 0.10 s (2026-12-14, step 9): firm 5-9 s holds at 1000 N/m with the tool on the slave grew a 2 Hz swing
 // (0.5 -> 3.7 N); in those holds the felt force lagged the hand by about 70 ms and the feedback gave 1.0-1.5 J while
 // 0.05 s took out 0.17-0.32 J. Now 30 Ns/m at 500 N/m, 60 Ns/m at 1000 N/m, in contact only.
+// Every direction (2026-12-21, step 10): press-and-slide runs at 500-875 N/m (data/passivity_20261221b, c) shook in
+// the sliding direction; in the 1.5-5 Hz band the feedback gave the hand +0.33 / +0.91 J sideways, +0.11 / +0.14 J
+// along the force, and both runs ended in a Franka joint-velocity stop while sliding. Sliding in contact now feels a
+// drag of this damping x speed (about 10 N at 875 N/m and 0.2 m/s).
 constexpr double kContactDampingTimeS = 0.10;           // s
 
 // Wrench reflection (-DTI_FORCE_REFLECTION_GAIN overrides for tests)

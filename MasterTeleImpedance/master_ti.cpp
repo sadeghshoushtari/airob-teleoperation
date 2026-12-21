@@ -674,9 +674,12 @@ int main() {
                       kContactDampingTimeS * kForceReflectionGain *
                       std::max(franka_translational_stiffness_applied, 0.0)
                 : 0.0;
+        // base damping along the force; contact damping in every direction (step 10), so the sliding direction
+        // is damped too
         directional_wrench.head<3>() =
-            -(kDirectionalLinearDamping + contact_damping) *
-            direction * virtuose_linear_velocity.dot(direction);
+            -kDirectionalLinearDamping * direction *
+                virtuose_linear_velocity.dot(direction) -
+            contact_damping * virtuose_linear_velocity;
       }
     }
 
