@@ -687,8 +687,8 @@ int main() {
                       std::max(franka_translational_stiffness_applied, 0.0)
                 : 0.0;
         const double contact_damping =
-            smoothstep_between(force_norm, kTorqueReflectionForceRampStartN,
-                               kTorqueReflectionForceRampEndN) *
+            smoothstep_between(force_norm, kAlongContactDampingStartN,
+                               kAlongContactDampingEndN) *
             full_contact_damping;
         // along the force: base + contact damping (step 9); sideways: contact damping only in clear contact
         // (step 11), so the force estimate of fast free motion (up to about 10 N) does not switch it on

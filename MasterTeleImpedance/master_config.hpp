@@ -61,6 +61,12 @@ constexpr double kContactDampingTimeS = 0.10;           // s
 // force was 13.6 N median; below 8 N sliding keeps only the damping along the force.
 constexpr double kSidewaysContactDampingStartN = 8.0;   // N
 constexpr double kSidewaysContactDampingEndN = 12.0;    // N
+// Along the force from 6-10 N (2026-12-21, step 15; it used the torque reflection ramp, 3.5-6 N): after step 14 the
+// filtered force of fast free strokes was still above 3.5 N in 23 % of the samples (slave lag), and the damping
+// switched on slowly in free motion (0.7-1.0 N ripple; data/passivity_20261221j). Light touches below 6 N keep only
+// kDirectionalLinearDamping.
+constexpr double kAlongContactDampingStartN = 6.0;      // N
+constexpr double kAlongContactDampingEndN = 10.0;       // N
 
 // Wrench reflection (-DTI_FORCE_REFLECTION_GAIN overrides for tests)
 #ifndef TI_FORCE_REFLECTION_GAIN
