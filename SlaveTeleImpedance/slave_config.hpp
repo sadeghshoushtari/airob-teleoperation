@@ -86,13 +86,7 @@ constexpr int kJointDiagnosticPort = 11063;
 // 60 % of the smaller of the two, times tanh(dq / 0.03 rad/s): always below the real friction, so friction plus
 // compensation still dissipates, and it fades to zero at standstill.
 constexpr bool kEnableJointFrictionCompensation = true;
-// Direction-dependent (2026-12-21, step 17c): the staircase stayed in trans x toward the robot (j2, j4 moving -).
-// Median command torque while sliding (data/passivity_20261221m) moving + / moving - j1 2.14/2.16, j2 1.66/0.48,
-// j3 1.43/2.07, j4 0.19/1.71, j5 1.11/0.68, j6 0.46/0.96, j7 0.47/0.40 Nm (a constant offset the Franka model does
-// not cover adds to the friction one way and subtracts the other way). Compensation = 60 % of each direction.
-// Step 17b used 1.00 0.71 0.83 0.55 0.42 0.37 0.24 Nm in both directions.
-constexpr std::array<double, 7> kJointFrictionCompensationPositiveNm = {1.28, 1.00, 0.86, 0.11, 0.67, 0.28, 0.28};
-constexpr std::array<double, 7> kJointFrictionCompensationNegativeNm = {1.30, 0.29, 1.24, 1.03, 0.41, 0.58, 0.24};
+constexpr std::array<double, 7> kJointFrictionCompensationNm = {1.00, 0.71, 0.83, 0.55, 0.42, 0.37, 0.24};
 constexpr double kJointFrictionVelocityScaleRadps = 0.03;
 constexpr int kTeleImpedanceConsoleEveryCycles = 1000;
 

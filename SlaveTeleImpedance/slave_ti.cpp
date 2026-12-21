@@ -755,10 +755,8 @@ int main(int argc, char** argv) {
           Vector7d friction_torque = Vector7d::Zero();
           if (kEnableJointFrictionCompensation) {
             for (std::size_t i = 0; i < 7; ++i) {
-              // direction-dependent level (step 17c): the joints needed different torque moving + and -
-              const double level = dq[i] >= 0.0 ? kJointFrictionCompensationPositiveNm[i]
-                                                : kJointFrictionCompensationNegativeNm[i];
-              friction_torque[i] = level * std::tanh(dq[i] / kJointFrictionVelocityScaleRadps);
+              friction_torque[i] = kJointFrictionCompensationNm[i] *
+                                   std::tanh(dq[i] / kJointFrictionVelocityScaleRadps);
             }
           }
 
