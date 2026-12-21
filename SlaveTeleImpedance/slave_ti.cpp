@@ -751,10 +751,20 @@ int main(int argc, char** argv) {
                    (q_goal_eigen - q) -
                kNullspaceDamping * dq);
 
+          // joint friction compensation (step 17b): below the measured Coulomb friction, in the direction of motion
+          Vector7d friction_torque = Vector7d::Zero();
+          if (kEnableJointFrictionCompensation) {
+            for (std::size_t i = 0; i < 7; ++i) {
+              friction_torque[i] = kJointFrictionCompensationNm[i] *
+                                   std::tanh(dq[i] / kJointFrictionVelocityScaleRadps);
+            }
+          }
+
           const Vector7d desired_joint_torque =
               task_torque +
               nullspace_torque +
-              coriolis;
+              coriolis +
+              friction_torque;
 
           const std::array<double, 7> saturated_torque =
               saturate_torque_rate(

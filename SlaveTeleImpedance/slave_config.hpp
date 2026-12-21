@@ -79,6 +79,15 @@ constexpr int kTeleImpedanceDiagnosticEveryCycles = 10;
 // SlaveTeleImpedance/joint_logger.py: time, q (7), dq (7), measured torque tau_J (7), commanded torque (7),
 // external torque estimate tau_ext_hat_filtered (7). Used to size the joint friction compensation.
 constexpr int kJointDiagnosticPort = 11063;
+
+// Joint friction compensation (2026-12-21, step 17b): stick-slip staircase in trans x and rot x/y at 500 N/m.
+// Friction measured on Max (data/passivity_20261221m, free motion): Coulomb as seen by the command j1-j7
+// 1.66 1.19 2.11 0.92 0.70 0.65 0.40 Nm, breakaway 2.13 1.24 1.38 1.70 0.79 0.62 0.40 Nm. Compensation =
+// 60 % of the smaller of the two, times tanh(dq / 0.03 rad/s): always below the real friction, so friction plus
+// compensation still dissipates, and it fades to zero at standstill.
+constexpr bool kEnableJointFrictionCompensation = true;
+constexpr std::array<double, 7> kJointFrictionCompensationNm = {1.00, 0.71, 0.83, 0.55, 0.42, 0.37, 0.24};
+constexpr double kJointFrictionVelocityScaleRadps = 0.03;
 constexpr int kTeleImpedanceConsoleEveryCycles = 1000;
 
 // Forward teleoperation
