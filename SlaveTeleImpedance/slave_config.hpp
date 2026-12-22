@@ -27,7 +27,21 @@ constexpr double kToolRadiusM = 0.04;          // m, ESTIMATE
 constexpr double kMinimumTranslationalStiffness = 500.0;   // N/m (300 until 2026-12-09)
 constexpr double kBaselineTranslationalStiffness = 500.0;  // N/m
 constexpr double kMaximumTranslationalStiffness = 1000.0;  // N/m (700 until 2026-12-09)
-constexpr double kBaselineTranslationalDamping = 20.0;     // Ns/m
+// Joint torque feedback (2026-12-22, trial). Build switch, 0 by default = the frozen slave (f5cc3ca), unchanged.
+// -DTI_TORQUE_FEEDBACK=1 -o slave_ti_fb builds the trial version next to it: the part of the intended joint torque
+// that does not reach the link-side torque sensor (motor and gearbox friction) is integrated and added to the command,
+// on the joints and with the gain, limits and damping tested in dither_test (free motion only, no contact yet).
+#ifndef TI_TORQUE_FEEDBACK
+#define TI_TORQUE_FEEDBACK 0
+#endif
+#ifndef TI_TRANSLATIONAL_DAMPING
+#define TI_TRANSLATIONAL_DAMPING (TI_TORQUE_FEEDBACK ? 45.0 : 20.0)
+#endif
+constexpr double kBaselineTranslationalDamping = TI_TRANSLATIONAL_DAMPING;  // Ns/m, at the baseline stiffness
+#if TI_TORQUE_FEEDBACK
+constexpr double kTorqueFeedbackGain = 20.0;  // 1/s
+constexpr std::array<double, 7> kTorqueFeedbackLimitNm = {0.0, 0.9, 0.0, 0.9, 0.0, 0.5, 0.0};
+#endif
 constexpr double kMaximumStiffnessRate = 200.0;            // N/m/s
 
 // Rotational impedance

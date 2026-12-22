@@ -23,3 +23,4 @@ logs/
 # Tele-impedance executables
 MasterTeleImpedance/master_ti
 SlaveTeleImpedance/slave_ti
+SlaveTeleImpedance/slave_ti_fb

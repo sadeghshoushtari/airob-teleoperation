@@ -62,6 +62,11 @@ int main(int argc, char** argv) {
 
   std::signal(SIGINT, sigint_handler);
 
+#if TI_TORQUE_FEEDBACK
+  std::fprintf(stderr, "[SLAVE-TI] TRIAL BUILD: joint torque feedback ON (j2, j4, j6, gain %.0f 1/s), damping %.0f Ns/m\n",
+               kTorqueFeedbackGain, kBaselineTranslationalDamping);
+#endif
+
   const std::string robot_ip = argv[1];
   const Eigen::Matrix3d v_to_f = create_frame_map();
 
@@ -751,10 +756,26 @@ int main(int argc, char** argv) {
                    (q_goal_eigen - q) -
                kNullspaceDamping * dq);
 
+#if TI_TORQUE_FEEDBACK
+          // Joint torque feedback: the sensor should read the intended torque plus gravity; integrate what is missing.
+          const Vector7d intended_joint_torque =
+              task_torque +
+              nullspace_torque +
+              coriolis;
+          static Vector7d torque_feedback = Vector7d::Zero();
+          const std::array<double, 7> gravity = model.gravity(state);
+          for (std::size_t i = 0; i < 7; ++i) {
+            const double missing = intended_joint_torque[i] + gravity[i] - state.tau_J[i];
+            torque_feedback[i] = std::clamp(torque_feedback[i] + kTorqueFeedbackGain * dt * missing,
+                                            -kTorqueFeedbackLimitNm[i], kTorqueFeedbackLimitNm[i]);
+          }
+          const Vector7d desired_joint_torque = intended_joint_torque + torque_feedback;
+#else
           const Vector7d desired_joint_torque =
               task_torque +
               nullspace_torque +
               coriolis;
+#endif
 
           const std::array<double, 7> saturated_torque =
               saturate_torque_rate(
@@ -769,7 +790,14 @@ int main(int argc, char** argv) {
           static uint64_t joint_diagnostic_counter = 0;
           if (diagnostic_socket >= 0 &&
               ++joint_diagnostic_counter % kTeleImpedanceDiagnosticEveryCycles == 0) {
+#if TI_TORQUE_FEEDBACK
+            double joint_diagnostic[1 + 6 * 7];
+            for (std::size_t i = 0; i < 7; ++i) {
+              joint_diagnostic[36 + i] = torque_feedback[i];
+            }
+#else
             double joint_diagnostic[1 + 5 * 7];
+#endif
             joint_diagnostic[0] = local_time_s;
             for (std::size_t i = 0; i < 7; ++i) {
               joint_diagnostic[1 + i] = state.q[i];
