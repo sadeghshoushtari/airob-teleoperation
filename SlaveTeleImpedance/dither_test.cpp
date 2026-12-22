@@ -43,9 +43,9 @@ constexpr double kDefaultStiffness = 500.0;    // N/m, translational, argument 5
 constexpr double kTestRotationalGain = 40.0;   // slave gain units: 20 Nm/rad effective (0.5 x gain)
 constexpr double kMaxAmplitudeNm = 2.0;        // hard cap for every amplitude
 constexpr double kHoldS = 4.0, kRampS = 0.5;   // phase A, per amplitude
-constexpr double kSweepSpeed = 0.02;           // m/s
+constexpr double kDefaultSweepSpeed = 0.02;    // m/s, argument 9 overrides (0.01..0.08)
 constexpr double kSweepStroke = 0.03;          // m
-constexpr double kSweepPauseS = 0.5;           // still target between strokes
+constexpr double kDefaultSweepPauseS = 0.5;    // still target between strokes, argument 10 overrides (0.5..5 s)
 constexpr double kSweepEdgeS = 0.2;            // smooth start / stop of each stroke
 constexpr int kSweepCycles = 2;
 // Breakaway push (argument 7, cap in N, 0 = off): only while the flange is stuck (speed below kPushStuckSpeedMps)
@@ -68,9 +68,9 @@ struct Row {
 };
 
 // target x offset of one sweep cycle at time s (constant speed with smooth edges); also returns the cycle length
-double sweep_offset(double s, double* length) {
-  const double move = kSweepStroke / kSweepSpeed + kSweepEdgeS;  // time per stroke
-  const double seg = move + kSweepPauseS;
+double sweep_offset(double s, double speed, double pause, double* length) {
+  const double move = kSweepStroke / speed + kSweepEdgeS;  // time per stroke
+  const double seg = move + pause;
   *length = 4.0 * seg;
   const double from[4] = {0.0, kSweepStroke, 0.0, -kSweepStroke};
   const double to[4] = {kSweepStroke, 0.0, -kSweepStroke, 0.0};
@@ -91,7 +91,8 @@ int main(int argc, char** argv) {
   if (argc < 3) {
     std::cerr << "usage: " << argv[0] << " <robot ip> <out.csv> [frequency Hz] [amplitudes Nm, comma separated]"
                  " [stiffness N/m, 300..1000] [translational damping Ns/m, 10..60] [breakaway push cap N, 0..4]"
-                 " [torque feedback gain 1/s, 0..60]\n";
+                 " [torque feedback gain 1/s, 0..60]"
+                 " [sweep speed m/s, 0.01..0.08] [pause between strokes s, 0.5..5]\n";
     return 1;
   }
   const double freq = argc > 3 ? std::stod(argv[3]) : 30.0;
@@ -116,6 +117,12 @@ int main(int argc, char** argv) {
     std::cerr << "torque feedback gain must be 0.." << kMaxTorqueFeedbackGain << " 1/s\n";
     return 1;
   }
+  const double sweep_speed = argc > 9 ? std::stod(argv[9]) : kDefaultSweepSpeed;
+  const double sweep_pause = argc > 10 ? std::stod(argv[10]) : kDefaultSweepPauseS;
+  if (sweep_speed < 0.01 || sweep_speed > 0.08 || sweep_pause < 0.5 || sweep_pause > 5.0) {
+    std::cerr << "sweep speed must be 0.01..0.08 m/s and pause 0.5..5 s\n";
+    return 1;
+  }
   if (kTestStiffness < 300.0 || kTestStiffness > 1000.0 || d_t < 10.0 || d_t > 60.0) {
     std::cerr << "stiffness must be 300..1000 N/m and damping 10..60 Ns/m\n";
     return 1;
@@ -132,7 +139,7 @@ int main(int argc, char** argv) {
   }
   const double hold_len = amps.size() * (kHoldS + 2.0 * kRampS);
   double cycle_len = 0.0;
-  sweep_offset(0.0, &cycle_len);
+  sweep_offset(0.0, sweep_speed, sweep_pause, &cycle_len);
   const double sweep_len = amps.size() * (kSweepCycles * cycle_len + 2.0 * kRampS);
   const double total = hold_len + sweep_len + 1.0;
   std::vector<Row> log;
@@ -141,7 +148,7 @@ int main(int argc, char** argv) {
   std::printf("[DITHER] %.0f Hz on j2 (sin) and j4 (cos), amplitudes", freq);
   for (double a : amps) std::printf(" %.2f", a);
   std::printf(" Nm | K %.0f N/m, D %.1f Ns/m, %.0f Nm/rad | phase A hold %.0f s, phase B x sweeps %.0f s at %.0f cm/s\n",
-              kTestStiffness, d_t, 0.5 * kTestRotationalGain, hold_len, sweep_len, 100.0 * kSweepSpeed);
+              kTestStiffness, d_t, 0.5 * kTestRotationalGain, hold_len, sweep_len, 100.0 * sweep_speed);
 
   std::printf("[DITHER] breakaway push %s (cap %.1f N, %.0f N/s while stuck)\n", push_cap > 0.0 ? "ON" : "off",
               push_cap, kPushRateNps);
@@ -216,7 +223,7 @@ int main(int argc, char** argv) {
         double w = 1.0;
         if (s < kRampS) w = s / kRampS;  // dither ramps up while the target is still, then the sweeps
         else if (s > per - kRampS) w = (per - s) / kRampS;
-        else offset = sweep_offset(std::fmod(s - kRampS, cycle_len), &cycle_len);
+        else offset = sweep_offset(std::fmod(s - kRampS, cycle_len), sweep_speed, sweep_pause, &cycle_len);
         amp = amps[k] * std::max(0.0, std::min(1.0, w));
       } else {
         phase = 3.0;
