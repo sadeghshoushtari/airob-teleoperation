@@ -39,7 +39,7 @@ using Matrix6d = Eigen::Matrix<double, 6, 6>;
 using Matrix7d = Eigen::Matrix<double, 7, 7>;
 using Matrix67d = Eigen::Matrix<double, 6, 7>;
 
-constexpr double kTestStiffness = 500.0;       // N/m
+constexpr double kDefaultStiffness = 500.0;    // N/m, translational, argument 5 overrides (300..1000)
 constexpr double kTestRotationalGain = 40.0;   // slave gain units: 20 Nm/rad effective (0.5 x gain)
 constexpr double kMaxAmplitudeNm = 2.0;        // hard cap for every amplitude
 constexpr double kHoldS = 4.0, kRampS = 0.5;   // phase A, per amplitude
@@ -76,7 +76,8 @@ double sweep_offset(double s, double* length) {
 
 int main(int argc, char** argv) {
   if (argc < 3) {
-    std::cerr << "usage: " << argv[0] << " <robot ip> <out.csv> [frequency Hz] [amplitudes Nm, comma separated]\n";
+    std::cerr << "usage: " << argv[0] << " <robot ip> <out.csv> [frequency Hz] [amplitudes Nm, comma separated]"
+                 " [stiffness N/m, 300..1000] [translational damping Ns/m, 10..60]\n";
     return 1;
   }
   const double freq = argc > 3 ? std::stod(argv[3]) : 30.0;
@@ -85,6 +86,15 @@ int main(int argc, char** argv) {
     std::stringstream ss(argc > 4 ? argv[4] : "0,0.4,0.8,1.2,1.6");
     std::string item;
     while (std::getline(ss, item, ',')) amps.push_back(std::stod(item));
+  }
+  const double kTestStiffness = argc > 5 ? std::stod(argv[5]) : kDefaultStiffness;
+  // default damping = the slave law (kBaselineTranslationalDamping scaled with sqrt(K / baseline K))
+  const double d_t = argc > 6 ? std::stod(argv[6])
+                              : kBaselineTranslationalDamping *
+                                    std::sqrt(kTestStiffness / kBaselineTranslationalStiffness);
+  if (kTestStiffness < 300.0 || kTestStiffness > 1000.0 || d_t < 10.0 || d_t > 60.0) {
+    std::cerr << "stiffness must be 300..1000 N/m and damping 10..60 Ns/m\n";
+    return 1;
   }
   if (freq < 10.0 || freq > 80.0) {
     std::cerr << "frequency must be 10..80 Hz\n";
@@ -106,8 +116,8 @@ int main(int argc, char** argv) {
 
   std::printf("[DITHER] %.0f Hz on j2 (sin) and j4 (cos), amplitudes", freq);
   for (double a : amps) std::printf(" %.2f", a);
-  std::printf(" Nm | K %.0f N/m, %.0f Nm/rad | phase A hold %.0f s, phase B x sweeps %.0f s at %.0f cm/s\n",
-              kTestStiffness, 0.5 * kTestRotationalGain, hold_len, sweep_len, 100.0 * kSweepSpeed);
+  std::printf(" Nm | K %.0f N/m, D %.1f Ns/m, %.0f Nm/rad | phase A hold %.0f s, phase B x sweeps %.0f s at %.0f cm/s\n",
+              kTestStiffness, d_t, 0.5 * kTestRotationalGain, hold_len, sweep_len, 100.0 * kSweepSpeed);
 
   std::string stop_reason = "schedule done";
   try {
@@ -134,7 +144,6 @@ int main(int argc, char** argv) {
     robot.setCollisionBehavior(joint_thresholds, joint_thresholds, cartesian_thresholds, cartesian_thresholds);
 
     const Vector7d q_goal = Eigen::Map<const Vector7d>(kInitialJointConfiguration.data());
-    const double d_t = kBaselineTranslationalDamping * std::sqrt(kTestStiffness / kBaselineTranslationalStiffness);
     const double d_r = kBaselineRotationalDamping * std::sqrt(kTestRotationalGain / kBaselineRotationalStiffness);
     bool have_start = false;
     Eigen::Vector3d start_position;
