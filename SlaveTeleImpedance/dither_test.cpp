@@ -48,10 +48,18 @@ constexpr double kSweepStroke = 0.03;          // m
 constexpr double kSweepPauseS = 0.5;           // still target between strokes
 constexpr double kSweepEdgeS = 0.2;            // smooth start / stop of each stroke
 constexpr int kSweepCycles = 2;
+// Breakaway push (argument 7, cap in N, 0 = off): only while the flange is stuck (speed below kPushStuckSpeedMps)
+// and more than kPushMinErrorM from the target, an extra force grows at kPushRateNps along the spring direction, up
+// to the cap; it fades with kPushFadeS as soon as the flange moves, and is dropped at once if the target is crossed.
+constexpr double kMaxPushN = 4.0;
+constexpr double kPushRateNps = 30.0;
+constexpr double kPushStuckSpeedMps = 0.002;
+constexpr double kPushMinErrorM = 0.002;
+constexpr double kPushFadeS = 0.015;
 constexpr double kAbortErrorM = 0.02, kAbortSpeedMps = 0.15, kAbortJointSpeedRadps = 0.5;
 
 struct Row {
-  double t, phase, amp, xd[3], x[3], v[3], q[7], dq[7], tau[7], cmd[7], ext[7], f[6], dither[2];
+  double t, phase, amp, xd[3], x[3], v[3], q[7], dq[7], tau[7], cmd[7], ext[7], f[6], dither[2], push[3];
 };
 
 // target x offset of one sweep cycle at time s (constant speed with smooth edges); also returns the cycle length
@@ -77,7 +85,7 @@ double sweep_offset(double s, double* length) {
 int main(int argc, char** argv) {
   if (argc < 3) {
     std::cerr << "usage: " << argv[0] << " <robot ip> <out.csv> [frequency Hz] [amplitudes Nm, comma separated]"
-                 " [stiffness N/m, 300..1000] [translational damping Ns/m, 10..60]\n";
+                 " [stiffness N/m, 300..1000] [translational damping Ns/m, 10..60] [breakaway push cap N, 0..4]\n";
     return 1;
   }
   const double freq = argc > 3 ? std::stod(argv[3]) : 30.0;
@@ -92,6 +100,11 @@ int main(int argc, char** argv) {
   const double d_t = argc > 6 ? std::stod(argv[6])
                               : kBaselineTranslationalDamping *
                                     std::sqrt(kTestStiffness / kBaselineTranslationalStiffness);
+  const double push_cap = argc > 7 ? std::stod(argv[7]) : 0.0;
+  if (push_cap < 0.0 || push_cap > kMaxPushN) {
+    std::cerr << "breakaway push cap must be 0.." << kMaxPushN << " N\n";
+    return 1;
+  }
   if (kTestStiffness < 300.0 || kTestStiffness > 1000.0 || d_t < 10.0 || d_t > 60.0) {
     std::cerr << "stiffness must be 300..1000 N/m and damping 10..60 Ns/m\n";
     return 1;
@@ -118,6 +131,9 @@ int main(int argc, char** argv) {
   for (double a : amps) std::printf(" %.2f", a);
   std::printf(" Nm | K %.0f N/m, D %.1f Ns/m, %.0f Nm/rad | phase A hold %.0f s, phase B x sweeps %.0f s at %.0f cm/s\n",
               kTestStiffness, d_t, 0.5 * kTestRotationalGain, hold_len, sweep_len, 100.0 * kSweepSpeed);
+
+  std::printf("[DITHER] breakaway push %s (cap %.1f N, %.0f N/s while stuck)\n", push_cap > 0.0 ? "ON" : "off",
+              push_cap, kPushRateNps);
 
   std::string stop_reason = "schedule done";
   try {
@@ -149,6 +165,7 @@ int main(int argc, char** argv) {
     Eigen::Vector3d start_position;
     Eigen::Quaterniond start_orientation;
     double time = 0.0;
+    Eigen::Vector3d push = Eigen::Vector3d::Zero();
 
     robot.control([&](const franka::RobotState& state, franka::Duration period) -> franka::Torques {
       time += period.toSec();
@@ -199,8 +216,21 @@ int main(int argc, char** argv) {
       const Eigen::Vector3d orientation_error =
           -transform.rotation() * Eigen::Vector3d(error_quaternion.x(), error_quaternion.y(), error_quaternion.z());
 
+      // breakaway push: grows only while stuck away from the target, fades as soon as the flange moves
+      const double dt = std::max(period.toSec(), kMinimumCallbackDtS);
+      const double error_norm = position_error.norm();
+      const bool stuck = velocity.head<3>().norm() < kPushStuckSpeedMps && error_norm > kPushMinErrorM;
+      if (push_cap <= 0.0 || error_norm <= kPushMinErrorM || push.dot(-position_error) < 0.0) {
+        push.setZero();
+      } else if (stuck) {
+        push += kPushRateNps * dt * (-position_error / error_norm);
+        if (push.norm() > push_cap) push *= push_cap / push.norm();
+      } else {
+        push *= std::exp(-dt / kPushFadeS);
+      }
+
       Vector6d wrench;
-      wrench.head<3>() = -kTestStiffness * position_error - d_t * velocity.head<3>();
+      wrench.head<3>() = -kTestStiffness * position_error - d_t * velocity.head<3>() + push;
       wrench.tail<3>() = -kTestRotationalGain * orientation_error - d_r * velocity.tail<3>();
       Matrix6d jj = jacobian * jacobian.transpose();
       jj.diagonal().array() += kDampedInverseLambda * kDampedInverseLambda;
@@ -234,6 +264,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 6; ++i) r.f[i] = state.O_F_ext_hat_K[i];
         r.dither[0] = dither[1];
         r.dither[1] = dither[3];
+        for (int i = 0; i < 3; ++i) r.push[i] = push[i];
         log.push_back(r);
       }
 
@@ -259,7 +290,7 @@ int main(int argc, char** argv) {
   std::fprintf(f, "t,phase,amp,xd,yd,zd,x,y,z,vx,vy,vz");
   for (const char* n : {"q", "dq", "tau", "cmd", "ext"})
     for (int i = 1; i <= 7; ++i) std::fprintf(f, ",%s%d", n, i);
-  std::fprintf(f, ",Fx,Fy,Fz,Mx,My,Mz,dither2,dither4\n");
+  std::fprintf(f, ",Fx,Fy,Fz,Mx,My,Mz,dither2,dither4,pushx,pushy,pushz\n");
   for (const Row& r : log) {
     std::fprintf(f, "%.4f,%.0f,%.3f", r.t, r.phase, r.amp);
     for (double v : r.xd) std::fprintf(f, ",%.6f", v);
@@ -268,7 +299,7 @@ int main(int argc, char** argv) {
     for (const double* a : {r.q, r.dq, r.tau, r.cmd, r.ext})
       for (int i = 0; i < 7; ++i) std::fprintf(f, ",%.5f", a[i]);
     for (double v : r.f) std::fprintf(f, ",%.4f", v);
-    std::fprintf(f, ",%.4f,%.4f\n", r.dither[0], r.dither[1]);
+    std::fprintf(f, ",%.4f,%.4f,%.4f,%.4f,%.4f\n", r.dither[0], r.dither[1], r.push[0], r.push[1], r.push[2]);
   }
   std::fclose(f);
   std::cout << "[DITHER] " << log.size() << " rows written to " << argv[2] << "\n";
