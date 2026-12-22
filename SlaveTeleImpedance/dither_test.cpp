@@ -56,10 +56,15 @@ constexpr double kPushRateNps = 30.0;
 constexpr double kPushStuckSpeedMps = 0.002;
 constexpr double kPushMinErrorM = 0.002;
 constexpr double kPushFadeS = 0.015;
+// Joint torque feedback (argument 8, gain in 1/s, 0 = off), as in libfranka's force_control example: the part of the
+// commanded torque that does not reach the link-side torque sensor (friction of motor and gearbox) is integrated and
+// added to the command. Only the joints that move the flange along x (j2, j4, j6); limits near the measured loss.
+constexpr double kMaxTorqueFeedbackGain = 60.0;
+constexpr std::array<double, 7> kTorqueFeedbackLimitNm = {0.0, 0.9, 0.0, 0.9, 0.0, 0.5, 0.0};
 constexpr double kAbortErrorM = 0.02, kAbortSpeedMps = 0.15, kAbortJointSpeedRadps = 0.5;
 
 struct Row {
-  double t, phase, amp, xd[3], x[3], v[3], q[7], dq[7], tau[7], cmd[7], ext[7], f[6], dither[2], push[3];
+  double t, phase, amp, xd[3], x[3], v[3], q[7], dq[7], tau[7], cmd[7], ext[7], f[6], dither[2], push[3], feedback[3];
 };
 
 // target x offset of one sweep cycle at time s (constant speed with smooth edges); also returns the cycle length
@@ -85,7 +90,8 @@ double sweep_offset(double s, double* length) {
 int main(int argc, char** argv) {
   if (argc < 3) {
     std::cerr << "usage: " << argv[0] << " <robot ip> <out.csv> [frequency Hz] [amplitudes Nm, comma separated]"
-                 " [stiffness N/m, 300..1000] [translational damping Ns/m, 10..60] [breakaway push cap N, 0..4]\n";
+                 " [stiffness N/m, 300..1000] [translational damping Ns/m, 10..60] [breakaway push cap N, 0..4]"
+                 " [torque feedback gain 1/s, 0..60]\n";
     return 1;
   }
   const double freq = argc > 3 ? std::stod(argv[3]) : 30.0;
@@ -103,6 +109,11 @@ int main(int argc, char** argv) {
   const double push_cap = argc > 7 ? std::stod(argv[7]) : 0.0;
   if (push_cap < 0.0 || push_cap > kMaxPushN) {
     std::cerr << "breakaway push cap must be 0.." << kMaxPushN << " N\n";
+    return 1;
+  }
+  const double feedback_gain = argc > 8 ? std::stod(argv[8]) : 0.0;
+  if (feedback_gain < 0.0 || feedback_gain > kMaxTorqueFeedbackGain) {
+    std::cerr << "torque feedback gain must be 0.." << kMaxTorqueFeedbackGain << " 1/s\n";
     return 1;
   }
   if (kTestStiffness < 300.0 || kTestStiffness > 1000.0 || d_t < 10.0 || d_t > 60.0) {
@@ -135,6 +146,9 @@ int main(int argc, char** argv) {
   std::printf("[DITHER] breakaway push %s (cap %.1f N, %.0f N/s while stuck)\n", push_cap > 0.0 ? "ON" : "off",
               push_cap, kPushRateNps);
 
+  std::printf("[DITHER] joint torque feedback on j2, j4, j6 %s (gain %.0f 1/s)\n", feedback_gain > 0.0 ? "ON" : "off",
+              feedback_gain);
+
   std::string stop_reason = "schedule done";
   try {
     franka::Robot robot(argv[1]);
@@ -166,6 +180,7 @@ int main(int argc, char** argv) {
     Eigen::Quaterniond start_orientation;
     double time = 0.0;
     Eigen::Vector3d push = Eigen::Vector3d::Zero();
+    Vector7d feedback = Vector7d::Zero();
 
     robot.control([&](const franka::RobotState& state, franka::Duration period) -> franka::Torques {
       time += period.toSec();
@@ -241,7 +256,17 @@ int main(int argc, char** argv) {
       Vector7d dither = Vector7d::Zero();
       dither[1] = amp * std::sin(2.0 * kPi * freq * time);
       dither[3] = amp * std::cos(2.0 * kPi * freq * time);
-      const Vector7d desired = jacobian.transpose() * wrench + nullspace_torque + coriolis + dither;
+      const Vector7d intended = jacobian.transpose() * wrench + nullspace_torque + coriolis;
+      if (feedback_gain > 0.0) {
+        // the sensor should read the intended torque plus gravity; integrate what is missing
+        const std::array<double, 7> gravity = model.gravity(state);
+        for (int i = 0; i < 7; ++i) {
+          const double missing = intended[i] + gravity[i] - state.tau_J[i];
+          feedback[i] = std::max(-kTorqueFeedbackLimitNm[i],
+                                 std::min(kTorqueFeedbackLimitNm[i], feedback[i] + feedback_gain * dt * missing));
+        }
+      }
+      const Vector7d desired = intended + feedback + dither;
       const std::array<double, 7> torque = saturate_torque_rate(desired, state.tau_J_d);
 
       if (log.size() < log.capacity()) {
@@ -265,6 +290,7 @@ int main(int argc, char** argv) {
         r.dither[0] = dither[1];
         r.dither[1] = dither[3];
         for (int i = 0; i < 3; ++i) r.push[i] = push[i];
+        for (int i = 0; i < 3; ++i) r.feedback[i] = feedback[2 * i + 1];
         log.push_back(r);
       }
 
@@ -290,7 +316,7 @@ int main(int argc, char** argv) {
   std::fprintf(f, "t,phase,amp,xd,yd,zd,x,y,z,vx,vy,vz");
   for (const char* n : {"q", "dq", "tau", "cmd", "ext"})
     for (int i = 1; i <= 7; ++i) std::fprintf(f, ",%s%d", n, i);
-  std::fprintf(f, ",Fx,Fy,Fz,Mx,My,Mz,dither2,dither4,pushx,pushy,pushz\n");
+  std::fprintf(f, ",Fx,Fy,Fz,Mx,My,Mz,dither2,dither4,pushx,pushy,pushz,fb2,fb4,fb6\n");
   for (const Row& r : log) {
     std::fprintf(f, "%.4f,%.0f,%.3f", r.t, r.phase, r.amp);
     for (double v : r.xd) std::fprintf(f, ",%.6f", v);
@@ -299,7 +325,8 @@ int main(int argc, char** argv) {
     for (const double* a : {r.q, r.dq, r.tau, r.cmd, r.ext})
       for (int i = 0; i < 7; ++i) std::fprintf(f, ",%.5f", a[i]);
     for (double v : r.f) std::fprintf(f, ",%.4f", v);
-    std::fprintf(f, ",%.4f,%.4f,%.4f,%.4f,%.4f\n", r.dither[0], r.dither[1], r.push[0], r.push[1], r.push[2]);
+    std::fprintf(f, ",%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n", r.dither[0], r.dither[1], r.push[0], r.push[1],
+                 r.push[2], r.feedback[0], r.feedback[1], r.feedback[2]);
   }
   std::fclose(f);
   std::cout << "[DITHER] " << log.size() << " rows written to " << argv[2] << "\n";
