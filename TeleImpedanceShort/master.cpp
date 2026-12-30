@@ -1,8 +1,29 @@
 // Master: Haption VIRTUOSE 6D. Sends the pose of the handle to the slave and renders the force of the FR3 (thesis 2.1.3).
 //   g++ -std=c++17 -O2 -Wall -Wextra master.cpp -I/usr/include/eigen3 ./virtuoseAPI.so -Wl,-rpath,$PWD -o master
 //   ./master      Ctrl+C ends the program and writes master_<time>.csv
-#include "common.hpp"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <Eigen/Dense>
+
 #include "virtuoseAPI.h"
+
+using Vec3 = Eigen::Vector3d;
+using Vec6 = Eigen::Matrix<double, 6, 1>;
+using Quat = Eigen::Quaterniond;
 
 // Parts that are tested on the robot and then deleted, sum of: 1 saturation hold, 2 second low pass filter, 4 coupling
 // (moving), 8 coupling (turning), 16 moment damping, 32 damping split along / across the force, 64 contact weight of the
@@ -11,7 +32,18 @@
 #define PARTS 0
 #endif
 
-// Names as in thesis 2.1.3. Constant error of the estimated wrench: mean of the first samples, taken without contact
+// Connection between master and slave, one computer, loopback interface. The same in master.cpp and slave.cpp.
+constexpr int kCommandPort = 11056, kFeedbackPort = 11055;
+constexpr double kPacketTimeout = 0.05;                                        // s, master command timeout, feedback timeout
+constexpr double kSpringForceLimit = 30;                                       // N, of the slave; the master continues the spring
+struct Command { double p[3], Q[4], follow; };                       // master pose (m; w x y z), 1 = the slave follows
+struct Feedback { double t, wrench[6], p[3], Q[4], v[6], Kt, Kr; };  // s; N, Nm; flange pose and velocity; N/m; gain, Nm/rad
+
+// Names as in thesis 2.1.3
+constexpr double kCycle = 0.001;                                               // s
+constexpr double kTiny = 1e-9;                                                 // against a division by zero and rounding
+constexpr int kPrintEvery = 1000;                                              // cycles, one line per second in the terminal
+// Constant error of the estimated wrench: mean of the first samples, taken without contact
 constexpr double kConstantErrorWait = 2.0;                                     // s after the start of the slave
 constexpr int kConstantErrorSamples = 500;
 // Reflection gains: small in free motion, large in contact
@@ -34,6 +66,7 @@ constexpr float kVirtuoseTimeout = 0.05f;                                      /
 constexpr auto kMaxDelay = std::chrono::milliseconds(5);                       // a later cycle is not made up for
 
 #if PARTS  // values of the old parts
+constexpr double kDeg = M_PI / 180.0;
 constexpr double kOutputFilterFactor = 0.5;                                    // per cycle
 constexpr double kKcMin = 5, kKcMax = 15, kKcRateLimit = 5;                    // coupling stiffness K_c: N/m, N/m/s
 constexpr double kKcrMin = 0.5, kKcrMax = 1.5, kKcrRateLimit = 0.5;            // K_c,r: Nm/rad, Nm/rad/s
@@ -45,12 +78,64 @@ constexpr double kKtMin = 500, kKtMax = 1000;                                  /
 constexpr double kMomentDamping = 0.25, kMomentDampingThreshold = 1.5;         // d_r: Nms/rad, Nm
 constexpr double kDampingWithoutContact = 1, kForceDampingThreshold = 0.5;     // d_0: Ns/m, N
 constexpr double kPerpendicularStart = 8, kPerpendicularEnd = 12;              // N, transition of the perpendicular damping
+double toward(double from, double to, double step) { return from + std::clamp(to - from, -step, step); }
 #endif
 
+volatile std::sig_atomic_t g_stop = 0;  // set by Ctrl+C or when the terminal is closed
+int udp_socket(int port) {  // does not wait for packets
+  const int s = socket(AF_INET, SOCK_DGRAM, 0), yes = 1;
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+  fcntl(s, F_SETFL, O_NONBLOCK);
+  sockaddr_in a{};
+  a.sin_family = AF_INET, a.sin_port = htons(port);
+  if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a)) std::perror("UDP port"), std::exit(1);
+  return s;
+}
+void send(int s, const Command& packet) {
+  sockaddr_in a{};
+  a.sin_family = AF_INET, a.sin_port = htons(kCommandPort), a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  sendto(s, &packet, sizeof packet, 0, reinterpret_cast<sockaddr*>(&a), sizeof a);
+}
+bool receive_newest(int s, Feedback& packet) {  // false: nothing new
+  bool any = false;
+  Feedback p;
+  for (ssize_t n; (n = recv(s, &p, sizeof p, MSG_TRUNC)) >= 0;)  // n: real length; packets of another length are ignored
+    if (static_cast<std::size_t>(n) == sizeof p) packet = p, any = true;
+  return any;
+}
+double smoothstep(double x, double a, double b) {  // 0 below a, 1 above b
+  const double u = std::clamp((x - a) / (b - a), 0.0, 1.0);
+  return u * u * (3.0 - 2.0 * u);
+}
+// Factor of a first-order low pass filter: y += low_pass(cut-off in Hz) * (x - y) in every cycle
+double low_pass(double hz) { return 1 - std::exp(-2 * M_PI * hz * kCycle); }
 void limit_norm(Eigen::Ref<Vec3> v, double limit) { v *= std::min(1.0, limit / std::max(v.norm(), kTiny)); }
 
+// --- Log at 100 Hz: kept in memory, written at the end. Only for the tests; remove this block and the lines with "log" in main ---
+constexpr int kLogEvery = 10, kLogRows = 180000;  // cycles; 30 min
+struct Log {
+  std::vector<std::array<double, 44>> rows;
+  Log() { rows.resize(kLogRows), rows.clear(); }  // the memory is ready before the robot moves
+  static double unix_time() {  // as in the logs of MOSAIC
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+  }
+  void add(const std::array<double, 44>& r) { if (rows.size() < rows.capacity()) rows.push_back(r); }
+  void write() const {
+    const std::string path = "master_" + std::to_string(static_cast<long>(unix_time())) + ".csv";
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) return std::perror(path.c_str());
+    std::fputs("time,active,alarm,slave_t,kt,kr,x,y,z,xs,ys,zs,fx,fy,fz,mx,my,mz,qw,qx,qy,qz,qsw,qsx,qsy,qsz,"
+               "vx,vy,vz,wx,wy,wz,vsx,vsy,vsz,wsx,wsy,wsz,out_fx,out_fy,out_fz,out_mx,out_my,out_mz\n", f);
+    for (const auto& r : rows)
+      for (std::size_t i = 0; i < r.size(); ++i) std::fprintf(f, i ? ",%.6g" : "%.3f", r[i]), i + 1 == r.size() ? std::fputc('\n', f) : 0;
+    std::fclose(f);
+    std::printf("log: %s, %zu rows\n", path.c_str(), rows.size());
+  }
+};
+// --- end of the log ---
+
 int main() {
-  stop_on_ctrl_c();
+  for (int signal : {SIGINT, SIGTERM, SIGHUP}) std::signal(signal, [](int) { g_stop = 1; });
   const VirtContext virt = virtOpen(kVirtuoseAddress);
   float base[7] = {0, 0, 0, 0, 0, 0, 1};
   if (!virt || virtSetTimeoutValue(virt, kVirtuoseTimeout) || virtSetIndexingMode(virt, INDEXING_ALL) || virtSetForceFactor(virt, 1) ||
@@ -62,7 +147,7 @@ int main() {
     return 1;
   }
   const int feedback_socket = udp_socket(kFeedbackPort);
-  Log<44> log;
+  Log log;
 
   Feedback fb{};
   Vec3 f_bar = Vec3::Zero(), m_bar = Vec3::Zero();  // constant error of the force and moment estimate
@@ -113,8 +198,7 @@ int main() {
     released |= device_ok && !deadman;
     const bool follow = ready && released && deadman && estop;
     const bool active = follow && power && !shift && fb_age < kPacketTimeout && f.allFinite() && m.allFinite();
-    send_to(feedback_socket, kCommandPort,
-            Command{{p_m[0], p_m[1], p_m[2]}, {Q_m.w(), Q_m.x(), Q_m.y(), Q_m.z()}, double(follow)});
+    send(feedback_socket, Command{{p_m[0], p_m[1], p_m[2]}, {Q_m.w(), Q_m.x(), Q_m.y(), Q_m.z()}, double(follow)});
 
     Vec3 f_tilde = Vec3::Zero(), m_tilde = Vec3::Zero();
     if (!active) {
@@ -220,7 +304,7 @@ int main() {
     virtSetForce(virt, out.data());
 
     if (cycle % kLogEvery == 0) {
-      std::array<double, 44> r{unix_time(), double(active), double(alarm), fb.t, fb.Kt, fb.Kr / 2};
+      std::array<double, 44> r{Log::unix_time(), double(active), double(alarm), fb.t, fb.Kt, fb.Kr / 2};
       for (int i = 0; i < 3; ++i) r[6 + i] = p_m[i], r[9 + i] = fb.p[i], r[12 + i] = f_tilde[i], r[15 + i] = m_tilde[i];
       for (int i = 0; i < 4; ++i) r[18 + i] = pose[3 + (i + 3) % 4], r[22 + i] = fb.Q[i];
       for (int i = 0; i < 6; ++i) r[26 + i] = v_m[i], r[32 + i] = fb.v[i], r[38 + i] = w_sent[i];
@@ -239,6 +323,5 @@ int main() {
   virtEnableForceFeedback(virt, 0);
   virtSetPowerOn(virt, 0);
   virtClose(virt);
-  log.write("master", "time,active,alarm,slave_t,kt,kr,x,y,z,xs,ys,zs,fx,fy,fz,mx,my,mz,qw,qx,qy,qz,qsw,qsx,qsy,qsz,"
-            "vx,vy,vz,wx,wy,wz,vsx,vsy,vsz,wsx,wsy,wsz,out_fx,out_fy,out_fz,out_mx,out_my,out_mz");
+  log.write();
 }

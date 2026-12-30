@@ -29,14 +29,13 @@ TABLE = {  # words at the start of the table row: names in the code
 
 def constants(name):
     values, old = {}, set()
-    for file in ("common.hpp", name + ".cpp"):
-        in_old = False
-        for line in open(CODE + file):
-            if line.startswith("#"): in_old = line.startswith("#if PARTS")
-            if not re.match(r"constexpr (double|int|float) ", line): continue
-            for n, v in re.findall(r"(k[A-Z]\w*) = ([^,;]+)", line):
-                values[n] = eval(v.replace("M_PI", str(math.pi)).rstrip("f"), {}, values)
-                if in_old: old.add(n)
+    in_old = False
+    for line in open(CODE + name + ".cpp"):
+        if line.startswith("#"): in_old = line.startswith("#if PARTS")
+        if not re.match(r"constexpr (double|int|float) ", line): continue
+        for n, v in re.findall(r"(k[A-Z]\w*) = ([^,;]+)", line):
+            values[n] = eval(v.replace("M_PI", str(math.pi)).rstrip("f"), {}, values)
+            if in_old: old.add(n)
     return values, old
 
 report, bad = open(REPORT).read(), 0
@@ -54,5 +53,13 @@ for name, rows in TABLE.items():
         bad += not ok
         note = "removed in the short version" if not have else OLD if set(re.findall(r"k[A-Z]\w*", rows[key])) & old else ""
         print(f"{name:6s} {'ok ' if ok else 'BAD'} {row[0][:52]:52s} {row[1][:22]:22s} {rows[key]}  {note}")
-print("all rows agree" if not bad else f"{bad} rows differ")
+# what both programs need stands in both files: it has to be the same
+a, b = constants("master")[0], constants("slave")[0]
+packets = [re.findall(r"^struct (?:Command|Feedback) .*?};", open(CODE + n + ".cpp").read(), re.M) for n in ("master", "slave")]
+same = [n for n in a if n in b]
+for n in same:
+    if a[n] != b[n]: print(f"BAD {n}: master {a[n]}, slave {b[n]}"); bad += 1
+if packets[0] != packets[1] or len(packets[0]) != 2: print("BAD the packets differ"); bad += 1
+print(f"{len(same)} constants and 2 packets stand in both files" + ("" if bad else " and are the same"))
+print("all rows agree" if not bad else f"{bad} differences")
 sys.exit(bad > 0)

@@ -3,7 +3,8 @@
 **Test version, branch `short-version`. The thesis describes the frozen version (`tele-impedance-sensors`, f5cc3ca) until the author decides
 after the robot test of 7 January 2027.**
 
-`master.cpp` (VIRTUOSE), `slave.cpp` (FR3), `common.hpp` (packets, helpers, log). `examples_common.*` is Franka's example code.
+`master.cpp` (VIRTUOSE) and `slave.cpp` (FR3), each complete in one file. `examples_common.*` is Franka's example code.
+The block "Connection between master and slave" stands in both files and has to be the same; `test/check_names.py` checks it.
 The two only work together, not with the frozen programs (other packets). Ctrl+C ends a program; each one then writes its log (`master_<time>.csv`, `slave_<time>.csv`, 100 Hz, unix time).
 
 ## Build and run (robot PC, copy `virtuoseAPI.so` into this folder first)
