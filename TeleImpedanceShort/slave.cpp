@@ -1,6 +1,6 @@
 // Slave: Cartesian impedance control of the Franka FR3 with the stiffness of the operator's arm (thesis 2.1.2, 2.6).
 //   g++ -std=c++17 -O2 -Wall -Wextra slave.cpp examples_common.cpp -I/usr/include/eigen3 -o slave -lfranka -pthread
-//   ./slave <robot ip>      Ctrl+C ends the program and writes slave_<time>.csv
+//   ./slave      Ctrl+C ends the program and writes slave_<time>.csv
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -73,6 +73,7 @@ const Vec7 kJointVelocityLimit = (Vec7() << 2.0, 1.0, 1.5, 1.25, 3.0, 1.5, 3.0).
 constexpr double kNullSpaceStiffness = 8.0, kNullSpaceDamping = 2.5;           // Nm/rad, Nms/rad
 constexpr double kDampedInverseFactor = 0.05;                                  // lambda
 // Robot
+constexpr const char* kRobotAddress = "169.254.105.210";
 constexpr double kTorqueChangeLimit = 1.0;                                     // Nm, largest change per cycle
 constexpr double kCollisionThreshold = 35.0;                                   // N, Nm
 constexpr double kMinCycle = 0.0005;                                           // s, the first cycle has no duration
@@ -142,14 +143,13 @@ struct Log {
 };
 // --- end of the log ---
 
-int main(int argc, char** argv) {
-  if (argc != 2) return std::fprintf(stderr, "usage: %s <robot ip>\n", argv[0]), 1;
+int main() {
   for (int signal : {SIGINT, SIGTERM, SIGHUP}) std::signal(signal, [](int) { g_stop = 1; });
   const int command_socket = udp_socket(kCommandPort), stiffness_socket = udp_socket(kStiffnessPort);
   Log log;
 
   try {
-    franka::Robot robot(argv[1]);
+    franka::Robot robot(kRobotAddress);
     setDefaultBehavior(robot);
     robot.setLoad(kToolMass, {{0, 0, kToolCentre}}, {{kToolInertiaXY, 0, 0, 0, kToolInertiaXY, 0, 0, 0, kToolInertiaZ}});
     std::cout << "The robot moves to its start pose. Emergency stop within reach? Press Enter." << std::endl;

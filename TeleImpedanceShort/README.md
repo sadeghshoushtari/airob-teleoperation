@@ -11,7 +11,7 @@ The two only work together, not with the frozen programs (other packets). Ctrl+C
 
     g++ -std=c++17 -O2 -Wall -Wextra slave.cpp examples_common.cpp -I/usr/include/eigen3 -o slave -lfranka -pthread
     g++ -std=c++17 -O2 -Wall -Wextra master.cpp -I/usr/include/eigen3 ./virtuoseAPI.so -Wl,-rpath,$PWD -o master
-    ./slave 169.254.105.210        # terminal 1, Enter moves the robot to the start pose
+    ./slave                        # terminal 1, Enter moves the robot to the start pose
     ./master                       # terminal 2, wait for "constant force error removed", then press the deadman switch
 
 Stiffness: MOSAIC, or `python3 stiffness_sender.py` from the old folder. Without it: 500 N/m, 30 Nm/rad.
