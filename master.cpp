@@ -34,15 +34,12 @@ using Quat = Eigen::Quaterniond;
 
 // Connection between master and slave, one computer, loopback interface. The same in master.cpp and slave.cpp.
 constexpr int kCommandPort = 11056, kFeedbackPort = 11055;
-constexpr double kPacketTimeout = 0.05;                                        // s, master command timeout, feedback timeout
 constexpr double kSpringForceLimit = 30;                                       // N, of the slave; the master continues the spring
 struct Command { double p[3], Q[4], follow; };                       // master pose (m; w x y z), 1 = the slave follows
 struct Feedback { double t, wrench[6], p[3], Q[4], v[6], Kt, Kr; };  // s; N, Nm; flange pose and velocity; N/m; gain, Nm/rad
 
 // Names as in thesis 2.1.3
 constexpr double kCycle = 0.001;                                               // s
-constexpr double kTiny = 1e-9;                                                 // against a division by zero and rounding
-constexpr int kPrintEvery = 1000;                                              // cycles, one line per second in the terminal
 // Constant error of the estimated wrench: mean of the first samples, taken without contact
 constexpr double kConstantErrorWait = 2.0;                                     // s after the start of the slave
 constexpr int kConstantErrorSamples = 500;
@@ -62,8 +59,6 @@ constexpr double kForceRateLimit = 0.075, kMomentRateLimit = 0.010;            /
 constexpr double kForceLimit = 30, kMomentLimit = 1.5;                         // N, Nm
 // Device
 constexpr const char* kVirtuoseAddress = "127.0.0.1#53210";
-constexpr float kVirtuoseTimeout = 0.05f;                                      // s
-constexpr auto kMaxDelay = std::chrono::milliseconds(5);                       // a later cycle is not made up for
 
 #if PARTS  // values of the old parts
 constexpr double kDeg = M_PI / 180.0;
@@ -109,13 +104,12 @@ double smoothstep(double x, double a, double b) {  // 0 below a, 1 above b
 }
 // Factor of a first-order low pass filter: y += low_pass(cut-off in Hz) * (x - y) in every cycle
 double low_pass(double hz) { return 1 - std::exp(-2 * M_PI * hz * kCycle); }
-void limit_norm(Eigen::Ref<Vec3> v, double limit) { v *= std::min(1.0, limit / std::max(v.norm(), kTiny)); }
+void limit_norm(Eigen::Ref<Vec3> v, double limit) { v *= std::min(1.0, limit / std::max(v.norm(), 1e-9)); }
 
 // --- Log at 100 Hz: kept in memory, written at the end. Only for the tests; remove this block and the lines with "log" in main ---
-constexpr int kLogEvery = 10, kLogRows = 180000;  // cycles; 30 min
 struct Log {
   std::vector<std::array<double, 44>> rows;
-  Log() { rows.resize(kLogRows), rows.clear(); }  // the memory is ready before the robot moves
+  Log() { rows.resize(180000), rows.clear(); }  // 30 min; the memory is ready before the robot moves
   static double unix_time() {  // as in the logs of MOSAIC
     return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
   }
@@ -138,7 +132,7 @@ int main() {
   for (int signal : {SIGINT, SIGTERM, SIGHUP}) std::signal(signal, [](int) { g_stop = 1; });
   const VirtContext virt = virtOpen(kVirtuoseAddress);
   float base[7] = {0, 0, 0, 0, 0, 0, 1};
-  if (!virt || virtSetTimeoutValue(virt, kVirtuoseTimeout) || virtSetIndexingMode(virt, INDEXING_ALL) || virtSetForceFactor(virt, 1) ||
+  if (!virt || virtSetTimeoutValue(virt, 0.05f) || virtSetIndexingMode(virt, INDEXING_ALL) || virtSetForceFactor(virt, 1) ||
       virtSetSpeedFactor(virt, 1) || virtSetTimeStep(virt, kCycle) || virtSetBaseFrame(virt, base) ||
       virtSetObservationFrame(virt, base) || virtSetCommandType(virt, COMMAND_TYPE_IMPEDANCE) ||
       virtSaturateTorque(virt, kForceLimit, kMomentLimit) || virtEnableForceFeedback(virt, 1) || virtSetPowerOn(virt, 1)) {
@@ -197,7 +191,7 @@ int main() {
     const bool ready = device_ok && constant_error_count == kConstantErrorSamples && p_m.allFinite() && v_m.allFinite();
     released |= device_ok && !deadman;
     const bool follow = ready && released && deadman && estop;
-    const bool active = follow && power && !shift && fb_age < kPacketTimeout && f.allFinite() && m.allFinite();
+    const bool active = follow && power && !shift && fb_age < 0.05 && f.allFinite() && m.allFinite();  // feedback newer than 50 ms
     send(feedback_socket, Command{{p_m[0], p_m[1], p_m[2]}, {Q_m.w(), Q_m.x(), Q_m.y(), Q_m.z()}, double(follow)});
 
     Vec3 f_tilde = Vec3::Zero(), m_tilde = Vec3::Zero();
@@ -294,8 +288,8 @@ int main() {
       const double c = std::max(smoothstep(f_tilde.norm(), kMomentGainForceStart, kMomentGainForceEnd),
                                 smoothstep(m_tilde.norm(), kMomentGainMomentStart, kMomentGainMomentEnd));
       if (c == 0) hold_f.setZero(), hold_m.setZero();
-      if (c > 0 && hold_f.isZero() && w_out.head<3>().norm() >= kForceLimit - kTiny) hold_f = w_out.head<3>();
-      if (c > 0 && hold_m.isZero() && w_out.tail<3>().norm() >= kMomentLimit - kTiny) hold_m = w_out.tail<3>();
+      if (c > 0 && hold_f.isZero() && w_out.head<3>().norm() >= kForceLimit - 1e-9) hold_f = w_out.head<3>();
+      if (c > 0 && hold_m.isZero() && w_out.tail<3>().norm() >= kMomentLimit - 1e-9) hold_m = w_out.tail<3>();
       if (!hold_f.isZero()) w_sent.head<3>() = hold_f;
       if (!hold_m.isZero()) w_sent.tail<3>() = hold_m;
     }
@@ -303,18 +297,18 @@ int main() {
     Eigen::Matrix<float, 6, 1> out = w_sent.cast<float>();
     virtSetForce(virt, out.data());
 
-    if (cycle % kLogEvery == 0) {
+    if (cycle % 10 == 0) {
       std::array<double, 44> r{Log::unix_time(), double(active), double(alarm), fb.t, fb.Kt, fb.Kr / 2};
       for (int i = 0; i < 3; ++i) r[6 + i] = p_m[i], r[9 + i] = fb.p[i], r[12 + i] = f_tilde[i], r[15 + i] = m_tilde[i];
       for (int i = 0; i < 4; ++i) r[18 + i] = pose[3 + (i + 3) % 4], r[22 + i] = fb.Q[i];
       for (int i = 0; i < 6; ++i) r[26 + i] = v_m[i], r[32 + i] = fb.v[i], r[38 + i] = w_sent[i];
       log.add(r);
     }
-    if (cycle % kPrintEvery == 0)
+    if (cycle % 1000 == 0)  // once per second
       std::fprintf(stderr, "%s  Kt %.0f N/m  FR3 %.1f N %.1f Nm  felt %.1f N %.1f Nm%s\n", active ? "active" : "waiting", fb.Kt,
                    f_tilde.norm(), m_tilde.norm(), w_sent.head<3>().norm(), w_sent.tail<3>().norm(),
                    alarm ? "  ALARM of the VIRTUOSE" : "");
-    next = std::max(next + period, std::chrono::steady_clock::now() - kMaxDelay);
+    next = std::max(next + period, std::chrono::steady_clock::now() - std::chrono::milliseconds(5));  // longer delays are not made up for
     std::this_thread::sleep_until(next);
   }
 

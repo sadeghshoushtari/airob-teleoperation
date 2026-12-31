@@ -38,19 +38,21 @@ wearable sensor device estimates ([fr3-hand-stiffness-perturbation](https://gith
 4. **Limits:** 30 N, 1.5 Nm and the change per cycle.
 
 The slave follows only while the deadman switch is pressed, the packets are newer than 50 ms, and the switch was open once after the start.
-All parameters are named constants at the top of the two files.
+The settings of the controller are named constants at the top of the two files.
 
 ## Build and run
 
-Linux, C++17, Eigen 3, libfranka, and the Haption library `virtuoseAPI.so` (not in this repository) in this folder.
+Linux, C++17, CMake, Eigen 3, libfranka, and the Haption library `virtuoseAPI.so` (not in this repository) copied into this folder.
 
 ```bash
-g++ -std=c++17 -O2 -Wall -Wextra slave.cpp examples_common.cpp -I/usr/include/eigen3 -o slave -lfranka -pthread
-g++ -std=c++17 -O2 -Wall -Wextra master.cpp -I/usr/include/eigen3 ./virtuoseAPI.so -Wl,-rpath,$PWD -o master
-./slave                        # terminal 1, Enter moves the robot to its start pose
-./master                       # terminal 2, wait for "constant force error removed", then press the deadman switch
+cmake -B build && cmake --build build
+./build/slave                  # terminal 1, Enter moves the robot to its start pose
+./build/master                 # terminal 2, wait for "constant force error removed", then press the deadman switch
 python3 stiffness_sender.py    # terminal 3, optional: stiffness by hand instead of the sensors
 ```
+
+If CMake does not find libfranka: `cmake -B build -DFranka_DIR=<build folder of libfranka>`. Without CMake: the `g++` commands at the top of the
+two programs.
 
 Ctrl+C ends a program and writes its log (CSV, 100 Hz). `examples_common.*` is example code of Franka.
 

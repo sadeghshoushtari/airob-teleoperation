@@ -38,7 +38,6 @@ using Quat = Eigen::Quaterniond;
 
 // Connection between master and slave, one computer, loopback interface. The same in master.cpp and slave.cpp.
 constexpr int kCommandPort = 11056, kFeedbackPort = 11055;
-constexpr double kPacketTimeout = 0.05;                                        // s, master command timeout, feedback timeout
 constexpr double kSpringForceLimit = 30;                                       // N, of the slave; the master continues the spring
 struct Command { double p[3], Q[4], follow; };                       // master pose (m; w x y z), 1 = the slave follows
 struct Feedback { double t, wrench[6], p[3], Q[4], v[6], Kt, Kr; };  // s; N, Nm; flange pose and velocity; N/m; gain, Nm/rad
@@ -48,13 +47,10 @@ struct Stiffness { double Kt, Kr; };                                 // K_t,cmd 
 
 // Names as in thesis 2.1.2
 constexpr double kDeg = M_PI / 180.0;
-constexpr double kTiny = 1e-9;                                                 // against a division by zero
-constexpr int kPrintEvery = 1000;                                              // cycles, one line per second in the terminal
 // Kr is the rotational gain: half of it acts, so 40..80 are 20..40 Nm/rad.
 constexpr double kKtMin = 500, kKtMax = 1000, kKtRateLimit = 200;              // N/m, N/m/s
 constexpr double kKrMin = 40, kKrMax = 80, kKrRateLimit = 20;                  // Nm/rad, Nm/rad/s
 constexpr double kFallbackKt = 500, kFallbackKr = 60;                          // N/m, Nm/rad, without a valid command from MOSAIC
-constexpr double kStiffnessTimeout = 0.5;                                      // s
 // Damping, grows with the square root of the stiffness
 constexpr double kDt = 20, kDtAt = 500;                                        // Ns/m at 500 N/m
 constexpr double kDr = 0.5, kDrAt = 80;                                        // Nms/rad at a gain of 80 Nm/rad
@@ -65,30 +61,25 @@ constexpr double kTankStart = 0.5, kTankMin = 0.01, kTankMax = 1.0;            /
 // Desired pose
 constexpr double kReferenceSpeedLimit = 1.5, kReferenceAngularSpeedLimit = 120 * kDeg; // m/s, rad/s
 constexpr double kRelativeRotationLimit = 60 * kDeg;                           // rad
-constexpr double kQuatTolerance = 0.01;                                        // norm of a valid orientation: 1 +- this
 // Joint velocity guard: starts and stops at these shares of the joint velocity limits that Franka suggests
 constexpr double kVelocityGuardStart = 0.70, kVelocityGuardStop = 0.85;
 const Vec7 kJointVelocityLimit = (Vec7() << 2.0, 1.0, 1.5, 1.25, 3.0, 1.5, 3.0).finished(); // rad/s
-// Null space: the elbow stays near the initial joint configuration. k_n, d_n, lambda
+// Null space: the elbow stays near the initial joint configuration. k_n, d_n
 constexpr double kNullSpaceStiffness = 8.0, kNullSpaceDamping = 2.5;           // Nm/rad, Nms/rad
-constexpr double kDampedInverseFactor = 0.05;                                  // lambda
 // Robot
 constexpr const char* kRobotAddress = "169.254.105.210";
 constexpr double kTorqueChangeLimit = 1.0;                                     // Nm, largest change per cycle
 constexpr double kCollisionThreshold = 35.0;                                   // N, Nm
-constexpr double kMinCycle = 0.0005;                                           // s, the first cycle has no duration
 constexpr double kToolMass = 0.62, kToolCentre = 0.13;                         // kg, m below the flange (load cell and handle)
 constexpr double kToolInertiaXY = 0.00374, kToolInertiaZ = 0.0005;             // kg m^2, cylinder of 26 cm x 8 cm
-constexpr double kStartSpeed = 0.35;                                           // share of the full speed
 const std::array<double, 7> kInitialJoints{0, -M_PI_4, 0, -3 * M_PI_4, 0, M_PI_2, M_PI_4}; // rad, q_0
 #if FRICTION  // help against joint friction
 constexpr double kHelpStart = 4, kHelpEnd = 8;                                 // N, full help below, none above
 constexpr double kSpeedLowPass = 30, kForceLowPass = 10;                       // Hz
 constexpr double kTorqueGain = 20;                                             // 1/s
 const Vec7 kMaxHelp = (Vec7() << 0, 0.9, 0, 0.9, 0, 0.5, 0).finished();        // Nm
-constexpr double kCycle = 0.001;                                               // s
-// Factor of a first-order low pass filter: y += low_pass(cut-off in Hz) * (x - y) in every cycle
-double low_pass(double hz) { return 1 - std::exp(-2 * M_PI * hz * kCycle); }
+// Factor of a first-order low pass filter at 1 kHz: y += low_pass(cut-off in Hz) * (x - y) in every cycle
+double low_pass(double hz) { return 1 - std::exp(-2 * M_PI * hz * 0.001); }
 #endif
 
 volatile std::sig_atomic_t g_stop = 0;  // set by Ctrl+C or when the terminal is closed
@@ -120,10 +111,9 @@ double smoothstep(double x, double a, double b) {  // 0 below a, 1 above b
 double toward(double from, double to, double step) { return from + std::clamp(to - from, -step, step); }
 
 // --- Log at 100 Hz: kept in memory, written at the end. Only for the tests; remove this block and the lines with "log" in main ---
-constexpr int kLogEvery = 10, kLogRows = 180000;  // cycles; 30 min
 struct Log {
   std::vector<std::array<double, 40>> rows;
-  Log() { rows.resize(kLogRows), rows.clear(); }  // the memory is ready before the robot moves
+  Log() { rows.resize(180000), rows.clear(); }  // 30 min; the memory is ready before the robot moves
   static double unix_time() {  // as in the logs of MOSAIC
     return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
   }
@@ -154,7 +144,7 @@ int main() {
     robot.setLoad(kToolMass, {{0, 0, kToolCentre}}, {{kToolInertiaXY, 0, 0, 0, kToolInertiaXY, 0, 0, 0, kToolInertiaZ}});
     std::cout << "The robot moves to its start pose. Emergency stop within reach? Press Enter." << std::endl;
     std::cin.get();
-    MotionGenerator start_motion(kStartSpeed, kInitialJoints);
+    MotionGenerator start_motion(0.35, kInitialJoints);  // 35 % of the full speed
     robot.control(start_motion);
     const franka::Model model = robot.loadModel();
     std::array<double, 7> tau_limit;
@@ -178,7 +168,7 @@ int main() {
     long cycle = 0;
 
     robot.control([&](const franka::RobotState& s, franka::Duration period) -> franka::Torques {
-      const double dt = std::max(period.toSec(), kMinCycle);
+      const double dt = std::max(period.toSec(), 0.0005);  // s, the first cycle has no duration
       t += period.toSec();
       const Eigen::Affine3d pose(Eigen::Matrix4d::Map(s.O_T_EE.data()));
       const Vec3 p = pose.translation();
@@ -188,17 +178,17 @@ int main() {
       const Vec7 coriolis(model.coriolis(s).data());
       const Vec6 v = J * dq;
 
-      // Commands: handle pose from the master, stiffness from MOSAIC
+      // Commands: handle pose from the master (not older than 50 ms), stiffness from MOSAIC (0.5 s)
       if (receive_newest(command_socket, command)) command_time = t;
       if (receive_newest(stiffness_socket, received)) stiffness_time = t;
-      const bool stiffness_live = stiffness_time >= 0 && t - stiffness_time < kStiffnessTimeout && received.Kt > 0 && received.Kr > 0;
+      const bool stiffness_live = stiffness_time >= 0 && t - stiffness_time < 0.5 && received.Kt > 0 && received.Kr > 0;
       const Stiffness K_cmd = stiffness_live ? received : Stiffness{kFallbackKt, kFallbackKr / 2};
       const double Kt_req = std::clamp(K_cmd.Kt, kKtMin, kKtMax), Kr_req = std::clamp(2 * K_cmd.Kr, kKrMin, kKrMax);
       const Vec3 p_m(command.p);
       const Quat Q_m(command.Q[0], command.Q[1], command.Q[2], command.Q[3]);
-      const bool live = command_time >= 0 && t - command_time < kPacketTimeout;
+      const bool live = command_time >= 0 && t - command_time < 0.05;
       released |= live && command.follow == 0;  // the deadman switch must have been open once
-      const bool active = live && released && command.follow == 1 && p_m.allFinite() && std::abs(Q_m.norm() - 1) < kQuatTolerance;
+      const bool active = live && released && command.follow == 1 && p_m.allFinite() && std::abs(Q_m.norm() - 1) < 0.01;
 
       // Desired pose: motion of the handle since the start of the activity, added to the pose of the robot at that time
       if (!active || !was_active) {
@@ -209,12 +199,12 @@ int main() {
       Vec3 omega_d = Vec3::Zero(), moved = Vec3::Zero();  // moved: step of the desired position
       if (active) {
         const Vec3 p_target = p_ref + (p_m - p_m_ref), step = p_target - p_d;
-        moved = step * std::min(1.0, kReferenceSpeedLimit * dt / std::max(step.norm(), kTiny));
+        moved = step * std::min(1.0, kReferenceSpeedLimit * dt / std::max(step.norm(), 1e-9));
         p_d += moved;
         Eigen::AngleAxisd turn(Q_m * Q_m_ref.conjugate());
         turn.angle() = std::min(turn.angle(), kRelativeRotationLimit);
         const Quat Q_target(turn * Q_ref), Q_old = Q_d;
-        Q_d = Q_d.slerp(std::min(1.0, kReferenceAngularSpeedLimit * dt / std::max(Q_d.angularDistance(Q_target), kTiny)), Q_target);
+        Q_d = Q_d.slerp(std::min(1.0, kReferenceAngularSpeedLimit * dt / std::max(Q_d.angularDistance(Q_target), 1e-9)), Q_target);
         const Eigen::AngleAxisd turned(Q_d * Q_old.conjugate());
         omega_d = turned.axis() * turned.angle() / dt;
       }
@@ -253,13 +243,13 @@ int main() {
       change(Kr, toward(Kr, Kr_req, kKrRateLimit * dt), 2 * (1 - Q_e.w()));
 
       // Impedance: spring with limited force and damper
-      const double k_limited = std::min(Kt, kSpringForceLimit / std::max(e_p.norm(), kTiny));
+      const double k_limited = std::min(Kt, kSpringForceLimit / std::max(e_p.norm(), 1e-9));
       F << -k_limited * e_p - D_t(Kt) * v_e, -Kr * e_o - D_r(Kr) * omega_e;
 
       // Joint torques: impedance, null space (stay near the initial joints), Coriolis; limited change per cycle
       const Vec7 tau_ns = sigma * kNullSpaceStiffness * (Vec7(kInitialJoints.data()) - q) - kNullSpaceDamping * dq;
       Eigen::Matrix<double, 6, 6> JJ = J * J.transpose();
-      JJ.diagonal().array() += kDampedInverseFactor * kDampedInverseFactor;
+      JJ.diagonal().array() += 0.05 * 0.05;  // lambda^2, damped inverse
       Vec7 tau_d = J.transpose() * (F - JJ.ldlt().solve(J * tau_ns)) + tau_ns + coriolis;
 #if FRICTION
       // The joint sensors should read the intended torque plus gravity: what the friction in the drives takes away is
@@ -277,14 +267,14 @@ int main() {
       std::copy_n(v.data(), 6, fb.v);
       send(command_socket, fb);
 
-      if (++cycle % kLogEvery == 0) {
+      if (++cycle % 10 == 0) {
         std::array<double, 40> r{Log::unix_time(), double(active), double(stiffness_live), K_cmd.Kt, K_cmd.Kr, Kt, Kr / 2, tank,
                                  port_energy, e_p.norm(), 2 * std::acos(std::min(1.0, Q_e.w()))};
         for (int i = 0; i < 7; ++i) r[11 + i] = s.q[i], r[18 + i] = s.dq[i], r[25 + i] = s.tau_J[i], r[32 + i] = tau_sent[i];
         r[39] = s.control_command_success_rate;  // below 1: torque commands came too late
         log.add(r);
       }
-      if (cycle % kPrintEvery == 0)
+      if (cycle % 1000 == 0)  // once per second
         std::fprintf(stderr, "stiffness %s  Kt %.0f N/m  Kr %.0f Nm/rad  tank %.2f J  %s\n",
                      stiffness_live ? "from MOSAIC" : "FALLBACK", Kt, Kr / 2, tank, active ? "following" : "waiting");
       const franka::Torques out(tau_sent);
