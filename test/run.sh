@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Compares the short programs with the frozen ones (f5cc3ca), without robot and VIRTUOSE:  test/run.sh [work dir]
+# Compares both programs with the longer version tested on the robot (f5cc3ca, branch tele-impedance-sensors), without robot and VIRTUOSE:  test/run.sh [work dir]
 # 1. master and 2. slave: the same scripted signals (80 s, every ms), largest difference of the output
 set -e
-here=$(cd "$(dirname "$0")/.." && pwd); A=~/airob-teleoperation; W=${1:-/tmp/teleop_short_test}; mkdir -p $W; cd $here
+here=$(cd "$(dirname "$0")/.." && pwd); A=$here; W=${1:-/tmp/teleop_short_test}; mkdir -p $W; cd $here
 for f in SlaveTeleImpedance/{slave_ti.cpp,slave_config.hpp,energy_tank.hpp,slave_control_utils.hpp,examples_common.h,examples_common.cpp} \
          MasterTeleImpedance/{master_ti.cpp,master_config.hpp,master_runtime.hpp} Common/{teleop_common,teleop_math,teleop_runtime}.hpp; do
   git -C $A show f5cc3ca:$f > $W/$(basename $f); done

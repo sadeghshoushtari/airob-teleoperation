@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stiffness commands for SlaveTeleImpedance without the sensors (hardware tests of the stiffness input and the tank).
+"""Stiffness commands for the slave without the sensors, for tests.
 
 python3 stiffness_sender.py               manual: type a level 0..1 and Enter (0 = 500 N/m, 20 Nm/rad; 1 = 1000 N/m,
                                           40 Nm/rad), or "q" to quit
